@@ -102,6 +102,13 @@ import {
   type FutureRailStation,
 } from "@/lib/futureRail";
 import { ANYANG_TRAILS, type AnyangTrail } from "@/lib/anyang-trails";
+import {
+  ANYANG_VISION_HUBS,
+  ANYANG_VISION_SLOGAN,
+  ANYANG_VISION_VALUES,
+  VISION_PILLAR_META,
+  type AnyangVisionHub,
+} from "@/lib/anyangVision";
 import PlacesPanel from "@/components/panels/PlacesPanel";
 import WeatherPanel from "@/components/panels/WeatherPanel";
 import AirPanel from "@/components/panels/AirPanel";
@@ -400,6 +407,7 @@ function DashboardInner({
     | { kind: "aircraft"; aircraft: Aircraft }
     | { kind: "futureRail"; station?: FutureRailStation | null; lineId?: FutureRailLineId | null }
     | { kind: "trail"; trail: AnyangTrail }
+    | { kind: "vision"; hub: AnyangVisionHub }
     | null
   >(null);
   const [activeDong, setActiveDong] = useState<string | null>(initial.dong);
@@ -609,6 +617,7 @@ function DashboardInner({
       flights: layers3d.flights,
       dong3d: dong3dOn,
       transit: activeFilters.includes("transit") || !!busAlert,
+      vision: activeFilters.includes("vision"),
       futureRail: activeFilters.includes("futureRail"),
       trails: activeFilters.includes("trails"),
       traffic: activeFilters.includes("traffic"),
@@ -1663,6 +1672,7 @@ function DashboardInner({
       mart: byCat.MT1 ?? 0,
       library: libraryMarkers.length,
       transit: liveBuses > 0 ? liveBuses : mapStops.length,
+      vision: ANYANG_VISION_HUBS.length,
       futureRail: ANYANG_FUTURE_STATION_COUNT,
       trails: ANYANG_TRAILS.length,
       traffic: trafficSegments.length + mapIncidents.length,
@@ -1724,6 +1734,9 @@ function DashboardInner({
       if (turningOff && id === "trails") {
         setMarker((m) => (m?.kind === "trail" ? null : m));
       }
+      if (turningOff && id === "vision") {
+        setMarker((m) => (m?.kind === "vision" ? null : m));
+      }
       return turningOff ? cur.filter((x) => x !== id) : [...cur, id];
     });
   }, []);
@@ -1743,6 +1756,18 @@ function DashboardInner({
       revealMap();
     },
     [revealMap],
+  );
+
+  const handleSelectVisionHub = useCallback(
+    (hub: AnyangVisionHub) => {
+      enableFilter("vision");
+      setSelectedPlaceId(null);
+      setMarker({ kind: "vision", hub });
+      setLayerPanelOpen(false);
+      focus(hub.lat, hub.lng, 560);
+      revealMap();
+    },
+    [enableFilter, focus, revealMap],
   );
 
   const handleSelectFutureRailStation = useCallback(
@@ -2135,6 +2160,7 @@ function DashboardInner({
               marker?.kind === "futureRail" ? (marker.station?.id ?? null) : null
             }
             selectedTrailId={marker?.kind === "trail" ? marker.trail.id : null}
+            selectedVisionHubId={marker?.kind === "vision" ? marker.hub.id : null}
             onSelectPlace={handleSelectPlace}
             onSelectMedical={selectMedical}
             onSelectEmergency={selectEmergency}
@@ -2157,6 +2183,7 @@ function DashboardInner({
             onSelectFutureRailStation={handleSelectFutureRailStation}
             onSelectFutureRailLine={handleSelectFutureRailLine}
             onSelectTrail={handleSelectTrail}
+            onSelectVisionHub={handleSelectVisionHub}
             onClearTrack={clearTracked}
             onSelectStop={selectStop}
             onSelectIncident={selectIncident}
@@ -2298,6 +2325,7 @@ function DashboardInner({
             onSelectFutureRailStation={handleSelectFutureRailStation}
             onSelectFutureRailLine={handleSelectFutureRailLine}
             onSelectTrail={handleSelectTrail}
+            onSelectVisionHub={handleSelectVisionHub}
             onPickPlace={pickSearched}
           />
 
@@ -3072,6 +3100,99 @@ function DashboardInner({
           onClose={() => setMarker(null)}
         />
       )}
+
+      {marker?.kind === "vision" && (() => {
+        const hub = marker.hub;
+        const pillar = VISION_PILLAR_META[hub.pillar];
+        return (
+          <MapCard
+            key={hub.id}
+            accent={hub.color}
+            title={hub.title}
+            subtitle={`${pillar.label} · ${hub.dong}`}
+            headerExtra={
+              <span
+                className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold text-white"
+                style={{ background: hub.color }}
+              >
+                비전 거점
+              </span>
+            }
+            onClose={() => setMarker(null)}
+          >
+            <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)]/80 px-2.5 py-2">
+              <p className="text-[11px] font-extrabold text-[var(--brand)]">
+                「{ANYANG_VISION_SLOGAN}」
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {ANYANG_VISION_VALUES.map((val) => (
+                  <span
+                    key={val}
+                    className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-muted)]"
+                  >
+                    {val}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-2.5 text-[length:var(--text-xs)] font-bold text-[var(--text)]">
+              {hub.tagline}
+            </p>
+            <p className="mt-1 text-[length:var(--text-xs)] leading-relaxed text-[var(--text-muted)]">
+              {hub.summary}
+            </p>
+
+            <ul className="mt-2.5 space-y-1.5">
+              {hub.projects.map((proj) => (
+                <li
+                  key={proj}
+                  className="flex items-start gap-2 rounded-[10px] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text)]"
+                >
+                  <span
+                    aria-hidden
+                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ background: hub.color }}
+                  />
+                  <span>{proj}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+              <p className="mb-1.5 text-[10.5px] font-bold text-[var(--text-faint)]">
+                6대 비전 거점 이동
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {ANYANG_VISION_HUBS.map((other) => {
+                  const active = other.id === hub.id;
+                  return (
+                    <button
+                      key={other.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectVisionHub(other)}
+                      className={`press inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        active
+                          ? "border-transparent text-white"
+                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--brand)]/50"
+                      }`}
+                      style={active ? { background: other.color } : undefined}
+                    >
+                      <span
+                        aria-hidden
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: active ? "#ffffff" : other.color }}
+                      />
+                      <span>{other.shortTitle}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </MapCard>
+        );
+      })()}
 
       {marker?.kind === "aircraft" && (() => {
         const a = liveAircraft.find((x) => x.icao === marker.aircraft.icao) ?? marker.aircraft;

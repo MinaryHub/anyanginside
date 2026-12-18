@@ -232,16 +232,16 @@ export function buildArchitecturalColorExpr(mood: ResolvedMood): ExpressionSpeci
       "match",
       ["get", "c"],
       "a",
-      ["interpolate", ["linear"], ["get", "h"], 15, "#324d78", 45, "#4572ab", 80, "#619ee0"],
+      ["interpolate", ["linear"], ["get", "h"], 15, "#324d78", 45, "#4574ae", 80, "#63a5e8"],
       "r",
       ["interpolate", ["linear"], ["get", "h"], 4, "#293c5c", 18, "#355078"],
       "c",
-      ["interpolate", ["linear"], ["get", "h"], 8, "#295e82", 35, "#368abb", 70, "#52bff0"],
+      ["interpolate", ["linear"], ["get", "h"], 8, "#25608a", 35, "#2f92c7", 70, "#46c8f5"],
       "s",
-      ["interpolate", ["linear"], ["get", "h"], 6, "#2d5866", 24, "#3b7a8a"],
+      ["interpolate", ["linear"], ["get", "h"], 6, "#265d63", 24, "#31858a"],
       "i",
-      ["interpolate", ["linear"], ["get", "h"], 5, "#26354c", 20, "#324865"],
-      ["interpolate", ["linear"], ["get", "h"], 4, "#293f5f", 22, "#3b5e8c", 60, "#5a8fca"],
+      ["interpolate", ["linear"], ["get", "h"], 5, "#26384f", 20, "#314d6e"],
+      ["interpolate", ["linear"], ["get", "h"], 4, "#293f5f", 22, "#3b5e8c", 60, "#5a93ce"],
     ];
   }
 
@@ -250,58 +250,59 @@ export function buildArchitecturalColorExpr(mood: ResolvedMood): ExpressionSpeci
       "match",
       ["get", "c"],
       "a",
-      ["interpolate", ["linear"], ["get", "h"], 15, "#ece4e2", 40, "#dbe0ed", 75, "#b3c9ea"],
+      ["interpolate", ["linear"], ["get", "h"], 15, "#efe8e6", 40, "#dbe4ef", 75, "#aec9ec"],
       "r",
-      ["interpolate", ["linear"], ["get", "h"], 4, "#f0e3dc", 18, "#e3d6d4"],
+      ["interpolate", ["linear"], ["get", "h"], 4, "#f2e6df", 18, "#e6dad6"],
       "c",
-      ["interpolate", ["linear"], ["get", "h"], 8, "#cfe2f2", 35, "#a4c8e8", 70, "#7ab0e0"],
+      ["interpolate", ["linear"], ["get", "h"], 8, "#cce4f5", 35, "#96c7ec", 70, "#6bb2e5"],
       "s",
-      ["interpolate", ["linear"], ["get", "h"], 6, "#ddece8", 24, "#c5ded9"],
+      ["interpolate", ["linear"], ["get", "h"], 6, "#d7efe8", 24, "#b8dfd4"],
       "i",
-      ["interpolate", ["linear"], ["get", "h"], 5, "#d2dae3", 20, "#bcc9d9"],
-      ["interpolate", ["linear"], ["get", "h"], 4, "#ede5e0", 22, "#d8dfeb", 60, "#a8c1e3"],
+      ["interpolate", ["linear"], ["get", "h"], 5, "#d2dde8", 20, "#b8cadc"],
+      ["interpolate", ["linear"], ["get", "h"], 4, "#efe7e2", 22, "#d8e1ee", 60, "#a6c2e6"],
     ];
   }
 
-  // 낮(day): 화이트 건축 모형. 흰색 한 계열에 높이만큼 아이스블루가 스민다.
-  // 용도별 색 차이는 가까이 봐야 느껴질 만큼만 남긴다 — 색이 많으면 도시가 지저분해 보인다.
+  // 낮(day): 청명한 펄 화이트 건축 모형 — 스마트 코발트(상업)·에코 틸(공공)이 은은하게 배어든다.
   return [
     "match",
     ["get", "c"],
     "a",
-    ["interpolate", ["linear"], ["get", "h"], 15, "#f7f9fc", 40, "#eaf1f8", 80, "#d3e3f3"],
+    ["interpolate", ["linear"], ["get", "h"], 15, "#f8fbfe", 40, "#e9f2fa", 80, "#cde4f6"],
     "r",
-    ["interpolate", ["linear"], ["get", "h"], 4, "#fafbfd", 20, "#eff3f8"],
-    // 상업·오피스: 유리 느낌으로 조금 더 푸르게
+    ["interpolate", ["linear"], ["get", "h"], 4, "#fbfcfe", 20, "#eff4f9"],
+    // 상업·오피스: 스마트시티 유리 느낌으로 맑은 블루-시안 강조
     "c",
-    ["interpolate", ["linear"], ["get", "h"], 8, "#f1f6fb", 30, "#dcebf7", 70, "#bcd8f0"],
+    ["interpolate", ["linear"], ["get", "h"], 8, "#edf5fc", 30, "#cfe8fa", 70, "#9fd1f2"],
+    // 학교·공공: 에코 틸이 은은히 도는 화이트 스톤
     "s",
-    ["interpolate", ["linear"], ["get", "h"], 6, "#f3f8f7", 24, "#e4efee"],
+    ["interpolate", ["linear"], ["get", "h"], 6, "#f0f9f7", 24, "#d7eee9"],
     "i",
-    ["interpolate", ["linear"], ["get", "h"], 5, "#eef1f5", 20, "#e1e6ec"],
-    ["interpolate", ["linear"], ["get", "h"], 4, "#f8fafc", 25, "#ecf1f7", 60, "#d6e4f2"],
+    ["interpolate", ["linear"], ["get", "h"], 5, "#ecf2f7", 20, "#dce6f0"],
+    ["interpolate", ["linear"], ["get", "h"], 4, "#f9fbfd", 25, "#ebf2f8", 60, "#d2e5f5"],
   ];
 }
 
 export function buildRoofColorExpr(mood: ResolvedMood): ExpressionSpecification {
   if (mood === "twin") {
-    // 옥탑은 발광 포인트 — 트윈 장면에서 도시의 높낮이를 빛점으로 읽게 한다
-    return ["match", ["get", "c"], "c", "#67e8f9", "a", "#38bdf8", "s", "#2dd4bf", "#22d3ee"];
+    // 옥탑은 발광 포인트 — 트윈 장면에서 스마트 블루·에메랄드 빛점으로 도시 스카이라인을 읽게 한다
+    return ["match", ["get", "c"], "c", "#67e8f9", "a", "#38bdf8", "s", "#34d399", "#22d3ee"];
   }
   if (mood === "night") {
-    // 옥탑(계단실·기계실)은 밤에 어둡다 — 밝은 하늘색 상자로 튀지 않게 옥상 판보다 한 톤 밝게만
-    return ["match", ["get", "c"], "c", "#36435f", "a", "#313d57", "#2d3851"];
+    return ["match", ["get", "c"], "c", "#2d4c68", "a", "#30405d", "s", "#274d54", "#2d3a54"];
   }
   if (mood === "sunset") {
     return [
       "match",
       ["get", "c"],
       "c",
-      "#94bee6",
+      "#8ac0eb",
       "a",
-      "#cfd9eb",
-      "#dce0e8",
+      "#cfdced",
+      "s",
+      "#c5dfd7",
+      "#dce2ea",
     ];
   }
-  return ["match", ["get", "c"], "c", "#d4e6f6", "a", "#ffffff", "s", "#eef6f4", "#f7f9fc"];
+  return ["match", ["get", "c"], "c", "#c8e3f8", "a", "#ffffff", "s", "#e2f2ee", "#f7fafd"];
 }

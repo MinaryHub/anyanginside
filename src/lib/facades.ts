@@ -139,21 +139,21 @@ function house(wall: string, mortar: string | null, frame: string, glassTop: str
   };
 }
 
-/** 유리 커튼월 — 칸마다 반사가 조금씩 다른 푸른 유리, 가는 멀리언과 층 띠 */
+/** 유리 커튼월 — 스마트시티 코발트·시안 반사 유리, 가는 멀리언과 층 띠 */
 function curtainWall(ctx: Ctx, rand: Rand) {
-  ctx.fillStyle = "#7f9fbd";
+  ctx.fillStyle = "#6ca6d4";
   ctx.fillRect(0, 0, SIZE, SIZE);
   for (let r = 0; r < GRID; r++) {
     for (let col = 0; col < GRID; col++) {
       const k = rand();
-      const top = k < 0.3 ? "#c4d8ea" : k < 0.75 ? "#a9c3dc" : "#93b2cf";
-      const bottom = k < 0.3 ? "#86a6c4" : k < 0.75 ? "#7898b8" : "#6888a9";
+      const top = k < 0.32 ? "#d2ecfc" : k < 0.75 ? "#9cd3f5" : "#7cc1eb";
+      const bottom = k < 0.32 ? "#7ab8e3" : k < 0.75 ? "#5aa5d8" : "#4390c4";
       glass(ctx, col * CELL, r * CELL, CELL, CELL, top, bottom);
     }
   }
-  // 하늘이 비친 대각선 반사
-  ctx.globalAlpha = 0.18;
-  ctx.fillStyle = "#ffffff";
+  // 청명한 하늘이 비친 대각선 유리 하이라이트
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = "#f0f9ff";
   for (let i = -SIZE; i < SIZE; i += 32) {
     ctx.beginPath();
     ctx.moveTo(i, SIZE);
@@ -165,9 +165,9 @@ function curtainWall(ctx: Ctx, rand: Rand) {
   }
   ctx.globalAlpha = 1;
   // 멀리언(세로)과 층 스팬드럴(가로)
-  ctx.fillStyle = "rgba(225,233,241,0.75)";
+  ctx.fillStyle = "rgba(224,242,254,0.82)";
   for (let col = 0; col < GRID; col++) ctx.fillRect(col * CELL, 0, 1, SIZE);
-  ctx.fillStyle = "#58708a";
+  ctx.fillStyle = "#3f7ca8";
   for (let r = 0; r < GRID; r++) ctx.fillRect(0, r * CELL + CELL - 2, SIZE, 2);
 }
 
@@ -216,15 +216,15 @@ function industrial(ctx: Ctx, rand: Rand) {
 }
 
 const FACADE_STYLES: FacadeStyle[] = [
-  { id: "fac-apt-a", seed: 7, draw: apartment("#f5f2eb", "#ddd7cc", "#c9d8e4", "#8fa6ba") },
-  { id: "fac-apt-b", seed: 19, draw: apartment("#ede5d7", "#d6ccbb", "#c3d3e0", "#879eb3", "#b9a487") },
-  { id: "fac-res-brick", seed: 31, draw: house("#a8644d", "rgba(214,196,180,0.35)", "#efe9e0", "#b9c9d6", "#6f8597") },
-  { id: "fac-res-beige", seed: 43, draw: house("#dccfb9", null, "#8a7d6c", "#c2d1dd", "#7b90a3") },
+  { id: "fac-apt-a", seed: 7, draw: apartment("#f6f9fc", "#dce6f0", "#bde0f7", "#6fa6d8", "#0284c7") },
+  { id: "fac-apt-b", seed: 19, draw: apartment("#f2f6f8", "#d6e2e8", "#b8dce8", "#6ca2c2", "#10b981") },
+  { id: "fac-res-brick", seed: 31, draw: house("#c98872", "rgba(235,222,212,0.38)", "#f5f0ea", "#c0d9ea", "#6d92ad") },
+  { id: "fac-res-beige", seed: 43, draw: house("#ebe6dd", null, "#98a3ad", "#c3dcf0", "#7195b3") },
   { id: "fac-com-glass", seed: 59, draw: curtainWall },
-  { id: "fac-com-shop", seed: 67, draw: ribbon("#e2e4e7", "#a8bfd3", "#6f8ca8", "rgba(214,221,228,0.9)", 0.62) },
-  { id: "fac-public", seed: 79, draw: ribbon("#efe7d6", "#c3d4e1", "#8099ae", "rgba(255,255,255,0.85)", 0.5) },
+  { id: "fac-com-shop", seed: 67, draw: ribbon("#e8eef5", "#94c5e8", "#518ec2", "rgba(220,235,248,0.92)", 0.62) },
+  { id: "fac-public", seed: 79, draw: ribbon("#f5f6f2", "#b5d8e6", "#6ca0ba", "rgba(255,255,255,0.9)", 0.5) },
   { id: "fac-ind", seed: 97, draw: industrial },
-  { id: "fac-mix", seed: 109, draw: house("#e6e3dd", null, "#b4aea4", "#c4d3df", "#8297aa") },
+  { id: "fac-mix", seed: 109, draw: house("#edf2f7", null, "#aab8c6", "#c4ddf2", "#7498b8") },
 ];
 
 export function registerFacadePatterns(map: MlMap): void {

@@ -19,6 +19,11 @@ import {
   type FutureRailStation,
 } from "@/lib/futureRail";
 import { ANYANG_TRAILS, type AnyangTrail } from "@/lib/anyang-trails";
+import {
+  ANYANG_VISION_HUBS,
+  VISION_PILLAR_META,
+  type AnyangVisionHub,
+} from "@/lib/anyangVision";
 import { ANYANG_BUS_ROUTES } from "@/lib/anyangTransitData";
 import { pushRecent } from "@/components/SearchOverlay";
 import type { Cctv } from "@/lib/cctvTypes";
@@ -188,6 +193,16 @@ type UnifiedHit =
       trail: AnyangTrail;
     }
   | {
+      kind: "visionHub";
+      cat: SearchCategory;
+      key: string;
+      title: string;
+      subtitle: string;
+      badge?: string;
+      icon: IconName;
+      hub: AnyangVisionHub;
+    }
+  | {
       kind: "place";
       cat: SearchCategory;
       key: string;
@@ -238,6 +253,7 @@ export default function UnifiedSearchBar({
   onSelectFutureRailStation,
   onSelectFutureRailLine,
   onSelectTrail,
+  onSelectVisionHub,
   onPickPlace,
 }: {
   center: { lat: number; lng: number };
@@ -264,6 +280,7 @@ export default function UnifiedSearchBar({
   onSelectFutureRailStation?: (st: FutureRailStation) => void;
   onSelectFutureRailLine?: (id: FutureRailLineId) => void;
   onSelectTrail?: (trail: AnyangTrail) => void;
+  onSelectVisionHub?: (hub: AnyangVisionHub) => void;
   onPickPlace: (place: Place) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -423,6 +440,22 @@ export default function UnifiedSearchBar({
           badge: tr.difficulty,
           icon: tr.kind === "lake" ? "waves" : "mountain",
           trail: tr,
+        });
+      }
+    }
+    for (const hub of ANYANG_VISION_HUBS) {
+      const pillar = VISION_PILLAR_META[hub.pillar];
+      const hay = `${hub.title} ${hub.shortTitle} ${hub.dong} ${hub.tagline} ${hub.summary} ${hub.projects.join(" ")} ${pillar.label} 안양비전 비전 스마트 행복도시`.toLowerCase();
+      if (hay.includes(ql)) {
+        out.push({
+          kind: "visionHub",
+          cat: "place",
+          key: `vision:${hub.id}`,
+          title: hub.title,
+          subtitle: `${pillar.label} · ${hub.tagline}`,
+          badge: "비전",
+          icon: "vision",
+          hub,
         });
       }
     }
@@ -682,6 +715,9 @@ export default function UnifiedSearchBar({
         case "trail":
           onSelectTrail?.(hit.trail);
           break;
+        case "visionHub":
+          onSelectVisionHub?.(hit.hub);
+          break;
         case "place":
           pushRecent(hit.place);
           onPickPlace(hit.place);
@@ -704,6 +740,7 @@ export default function UnifiedSearchBar({
       onSelectFutureRailStation,
       onSelectFutureRailLine,
       onSelectTrail,
+      onSelectVisionHub,
       onPickPlace,
     ],
   );
@@ -723,7 +760,7 @@ export default function UnifiedSearchBar({
             setOpen(false);
             onResetHome();
           }}
-          title="안양 처음 화면으로"
+          title="안양 인사이드 — 시민과 함께하는 스마트 행복도시 안양"
           className="flex shrink-0 items-center gap-1.5 rounded-[var(--radius-full)] py-0.5 pr-1 transition hover:opacity-80"
         >
           <Logo size={26} />

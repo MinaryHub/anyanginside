@@ -76,6 +76,15 @@ import {
   type AnyangTrail,
 } from "@/lib/anyang-trails";
 import {
+  buildVisionBeacons3DGeoJSON,
+  buildVisionEcoCorridorGeoJSON,
+  buildVisionHubPointsGeoJSON,
+  buildVisionSmartAxisGeoJSON,
+  buildVisionZonesGeoJSON,
+  getAnyangVisionHubById,
+  type AnyangVisionHub,
+} from "@/lib/anyangVision";
+import {
   DONG_METRIC_META,
   MOOD_SPECS,
   isWebGLSupported,
@@ -850,6 +859,7 @@ export interface Map3DProps {
   selectedFutureRailLineId?: FutureRailLineId | null;
   selectedFutureRailStationId?: string | null;
   selectedTrailId?: string | null;
+  selectedVisionHubId?: string | null;
   onSelectPlace: (p: Place) => void;
   onSelectMedical?: (m: MedicalPlace) => void;
   onSelectEmergency?: (r: EmergencyRoom) => void;
@@ -866,6 +876,7 @@ export interface Map3DProps {
   onSelectFutureRailStation?: (st: FutureRailStation) => void;
   onSelectFutureRailLine?: (id: FutureRailLineId) => void;
   onSelectTrail?: (trail: AnyangTrail) => void;
+  onSelectVisionHub?: (hub: AnyangVisionHub) => void;
   onClearTrack?: () => void;
   onSelectStop: (s: BusStop) => void;
   onSelectIncident: (i: Incident) => void;
@@ -1042,6 +1053,7 @@ export default function Map3D(props: Map3DProps) {
     selectedFutureRailLineId,
     selectedFutureRailStationId,
     selectedTrailId,
+    selectedVisionHubId,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1494,6 +1506,26 @@ export default function Map3D(props: Map3DProps) {
           map.addSource("trails-anchors-src", {
             type: "geojson",
             data: buildTrailAnchorsGeoJSON(latestRef.current.selectedTrailId),
+          });
+          map.addSource("vision-eco-src", {
+            type: "geojson",
+            data: buildVisionEcoCorridorGeoJSON(),
+          });
+          map.addSource("vision-axis-src", {
+            type: "geojson",
+            data: buildVisionSmartAxisGeoJSON(),
+          });
+          map.addSource("vision-zones-src", {
+            type: "geojson",
+            data: buildVisionZonesGeoJSON(latestRef.current.selectedVisionHubId),
+          });
+          map.addSource("vision-beacons-src", {
+            type: "geojson",
+            data: buildVisionBeacons3DGeoJSON(latestRef.current.selectedVisionHubId),
+          });
+          map.addSource("vision-hubs-src", {
+            type: "geojson",
+            data: buildVisionHubPointsGeoJSON(latestRef.current.selectedVisionHubId),
           });
           map.addSource("bus-routes-src", { type: "geojson", data: emptyFC() });
           map.addSource("vehicles-shadow-src", { type: "geojson", data: emptyFC() });
@@ -2347,6 +2379,96 @@ export default function Map3D(props: Map3DProps) {
             },
             beforeBuildings,
           );
+
+          // ── 안양시청 비전: 안양천·학의천 국가정원 생태축 · 만안·동안 동반성장 혁신축 · 6대 거점 구역 ──
+          const initVisionVis = latestRef.current.activeLayers.vision ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "vision-eco-glow",
+              type: "line",
+              source: "vision-eco-src",
+              layout: { visibility: initVisionVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#34d399",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 9, 16, 18],
+                "line-blur": 6,
+                "line-opacity": 0.32,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-eco-line",
+              type: "line",
+              source: "vision-eco-src",
+              layout: { visibility: initVisionVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#10b981",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.6, 16, 5.4],
+                "line-opacity": 0.86,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-axis-glow",
+              type: "line",
+              source: "vision-axis-src",
+              layout: { visibility: initVisionVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#38bdf8",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 8, 16, 14],
+                "line-blur": 5,
+                "line-opacity": 0.22,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-axis-line",
+              type: "line",
+              source: "vision-axis-src",
+              layout: { visibility: initVisionVis, "line-cap": "butt", "line-join": "round" },
+              paint: {
+                "line-color": "#0284c7",
+                "line-dasharray": [2.6, 1.8],
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.0, 16, 3.8],
+                "line-opacity": 0.7,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-zone-fill",
+              type: "fill",
+              source: "vision-zones-src",
+              layout: { visibility: initVisionVis },
+              paint: {
+                "fill-color": ["get", "color"],
+                "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.24, 0.1],
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-zone-ring",
+              type: "line",
+              source: "vision-zones-src",
+              layout: { visibility: initVisionVis, "line-join": "round" },
+              paint: {
+                "line-color": ["get", "color"],
+                "line-dasharray": [2, 1.5],
+                "line-width": ["case", ["==", ["get", "selected"], 1], 2.4, 1.6],
+                "line-opacity": ["case", ["==", ["get", "selected"], 1], 0.9, 0.62],
+              },
+            },
+            beforeBuildings,
+          );
           map.addLayer(
             {
               id: "bus-routes-line",
@@ -2956,6 +3078,53 @@ export default function Map3D(props: Map3DProps) {
             },
           });
 
+          // ── 안양시청 비전 3D 빛기둥 비콘 · 거점 마커 · 라벨 ──
+          map.addLayer({
+            id: "vision-beacons-3d",
+            type: "fill-extrusion",
+            source: "vision-beacons-src",
+            layout: { visibility: initVisionVis },
+            paint: {
+              "fill-extrusion-color": ["get", "color"],
+              "fill-extrusion-base": ["get", "base"],
+              "fill-extrusion-height": ["get", "height"],
+              "fill-extrusion-opacity": ["case", ["==", ["get", "selected"], 1], 0.78, 0.46],
+              "fill-extrusion-vertical-gradient": true,
+            },
+          });
+          map.addLayer({
+            id: "vision-hubs-dots",
+            type: "circle",
+            source: "vision-hubs-src",
+            layout: { visibility: initVisionVis },
+            paint: {
+              "circle-color": "#ffffff",
+              "circle-radius": ["case", ["==", ["get", "selected"], 1], 8.2, 6.2],
+              "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3.8, 3.2],
+              "circle-stroke-color": ["get", "color"],
+            },
+          });
+          map.addLayer({
+            id: "vision-hubs-labels",
+            type: "symbol",
+            source: "vision-hubs-src",
+            minzoom: 10.8,
+            layout: {
+              visibility: initVisionVis,
+              "text-field": ["get", "title"],
+              "text-size": ["case", ["==", ["get", "selected"], 1], 12.6, 11.5],
+              "text-offset": [0, 1.4],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+              "symbol-sort-key": ["case", ["==", ["get", "selected"], 1], 0, 1],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#f8fafc" : ["get", "labelColor"],
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
+            },
+          });
+
           // ── 안양 4대 산 · 2대 호수 등산·산책로 거점 마커 · 이름표 ──
           map.addLayer({
             id: "trails-anchors-halo",
@@ -3174,6 +3343,9 @@ export default function Map3D(props: Map3DProps) {
             "line4-stations-labels",
             "future-rail-stations-dots",
             "future-rail-stations-labels",
+            "vision-hubs-dots",
+            "vision-hubs-labels",
+            "vision-beacons-3d",
             "trails-anchors-dots",
             "trails-anchors-labels",
             "incidents-points",
@@ -3494,6 +3666,19 @@ export default function Map3D(props: Map3DProps) {
                 accent: typeof propsObj.color === "string" ? propsObj.color : "#8b5cf6",
               });
             } else if (
+              lid === "vision-hubs-dots" ||
+              lid === "vision-hubs-labels" ||
+              lid === "vision-beacons-3d"
+            ) {
+              const hub = getAnyangVisionHubById(String(propsObj.id ?? ""));
+              setHoverTip({
+                x,
+                y,
+                title: hub ? hub.title : String(propsObj.fullTitle ?? propsObj.title ?? "안양 비전 거점"),
+                subtitle: hub ? `${hub.tagline} · 클릭해 핵심사업 보기` : "클릭해 안양 비전 상세 보기",
+                accent: hub ? hub.color : "#0d9488",
+              });
+            } else if (
               lid === "trails-anchors-dots" ||
               lid === "trails-anchors-labels" ||
               lid === "trails-line"
@@ -3629,6 +3814,15 @@ export default function Map3D(props: Map3DProps) {
             if (lid === "future-rail-line") {
               const id = String(propsObj.id ?? "") as FutureRailLineId;
               if (id in FUTURE_RAIL_LINE_MAP) p.onSelectFutureRailLine?.(id);
+              return;
+            }
+            if (
+              lid === "vision-hubs-dots" ||
+              lid === "vision-hubs-labels" ||
+              lid === "vision-beacons-3d"
+            ) {
+              const hub = getAnyangVisionHubById(String(propsObj.id ?? ""));
+              if (hub) p.onSelectVisionHub?.(hub);
               return;
             }
             if (
@@ -5409,6 +5603,21 @@ export default function Map3D(props: Map3DProps) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", trailVis);
     }
 
+    const visionVis = activeLayers.vision ? "visible" : "none";
+    for (const lid of [
+      "vision-eco-glow",
+      "vision-eco-line",
+      "vision-axis-glow",
+      "vision-axis-line",
+      "vision-zone-fill",
+      "vision-zone-ring",
+      "vision-beacons-3d",
+      "vision-hubs-dots",
+      "vision-hubs-labels",
+    ]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", visionVis);
+    }
+
     (map.getSource("future-rail-lines-src") as GeoJSONSource | undefined)?.setData(
       buildFutureRailLinesGeoJSON(selectedFutureRailLineId),
     );
@@ -5420,6 +5629,15 @@ export default function Map3D(props: Map3DProps) {
     );
     (map.getSource("trails-anchors-src") as GeoJSONSource | undefined)?.setData(
       buildTrailAnchorsGeoJSON(selectedTrailId),
+    );
+    (map.getSource("vision-zones-src") as GeoJSONSource | undefined)?.setData(
+      buildVisionZonesGeoJSON(selectedVisionHubId),
+    );
+    (map.getSource("vision-beacons-src") as GeoJSONSource | undefined)?.setData(
+      buildVisionBeacons3DGeoJSON(selectedVisionHubId),
+    );
+    (map.getSource("vision-hubs-src") as GeoJSONSource | undefined)?.setData(
+      buildVisionHubPointsGeoJSON(selectedVisionHubId),
     );
 
     const resolvedMood = resolveLightingMood(lightingMood);
@@ -5437,13 +5655,23 @@ export default function Map3D(props: Map3DProps) {
       map.setPaintProperty("trails-anchors-labels", "text-color", isDark ? "#ecfdf5" : "#065f46");
       map.setPaintProperty("trails-anchors-labels", "text-halo-color", halo);
     }
+    if (map.getLayer("vision-hubs-labels")) {
+      map.setPaintProperty(
+        "vision-hubs-labels",
+        "text-color",
+        isDark ? "#f8fafc" : (["get", "labelColor"] as ExpressionSpecification),
+      );
+      map.setPaintProperty("vision-hubs-labels", "text-halo-color", halo);
+    }
   }, [
     mapReady,
     activeLayers.futureRail,
     activeLayers.trails,
+    activeLayers.vision,
     selectedFutureRailLineId,
     selectedFutureRailStationId,
     selectedTrailId,
+    selectedVisionHubId,
     lightingMood,
   ]);
 
