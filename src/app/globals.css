@@ -1,0 +1,498 @@
+@import "tailwindcss";
+/* Pretendard — 동적 서브셋으로 필요한 글자 범위만 내려받는다.
+   패키지로 셀프호스팅해 외부 CDN 에 의존하지 않는다. */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
+/* ─────────────────────────────────────────────────────────────
+   안양 인사이드 디자인 토큰 — 미래형 스마트시티 글래스
+
+   안양의 자연(청계산·안양예술공원·평촌중앙공원)과 미래 도시(철도특구·테크노파크)를
+   차가운 건축 뉴트럴 + 레이크 시안·에코 틸 글래스모피즘으로 정제했다.
+   - 1px 정밀 글래스 테두리 + 상단 미세 광택 하이라이트 + 쿨 슬레이트 깊이감
+   - 지도 위 3D 도시가 주인공이 되도록 HUD 노이즈를 최소화하고 고대비 가독성 확보
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  color-scheme: light;
+
+  /* 정밀 UI 기준 딥 슬레이트 잉크 */
+  --ink: #0f172a;
+  --frame: rgba(14, 116, 144, 0.2);
+
+  --bg: #edf3f9;
+  --surface: #ffffff;
+  --surface-2: #edf4fb;
+  --surface-3: #dce9f6;
+
+  /* 지도 위 글래스 패널 */
+  --glass: #f8fbff;
+
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-faint: #64748b;
+
+  --border: #d5e2ef;
+  --border-strong: #94aec9;
+
+  /* 강조: 안양 레이크 시안 · 스마트시티 코발트 */
+  --brand: #0284c7;
+  --brand-2: #06b6d4;
+  --brand-soft: #e0f2fe;
+  --on-brand: #ffffff;
+
+  /* 차트 — 계열 1·2 는 검증된 기본 팔레트(파랑·주황), 격자·축은 표면에서 한 단계 */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-grid: #e3ebf3;
+  --viz-axis: #b8c6d6;
+
+  --danger: #e11d48;
+  --danger-soft: #ffe4e6;
+  --warn: #d97706;
+  --warn-soft: #fef3c7;
+  --ok: #0d9488;
+  --ok-soft: #ccfbf1;
+  --info: #0284c7;
+
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.11);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.14);
+
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-full: 999px;
+
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /*
+   * 하단 여백: 하단 고정 메뉴를 제거해 지도가 화면 전체를 채우고,
+   * 카드·시트만 하단 안전 영역 바로 위에 가볍게 떠 있도록 한다.
+   */
+  --dock-h: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  :root {
+    --dock-h: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --ink: #040a15;
+    --frame: rgba(56, 189, 248, 0.24);
+
+    --bg: #070e1c;
+    --surface: #0e182c;
+    --surface-2: #15233d;
+    --surface-3: #1d3052;
+
+    --glass: #0e1a30;
+
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --text-faint: #64748b;
+
+    --border: #1e3254;
+    --border-strong: #38bdf8;
+
+    --brand: #38bdf8;
+    --brand-2: #22d3ee;
+    --brand-soft: #0c2c47;
+    --on-brand: #041626;
+
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-grid: #1a2a47;
+    --viz-axis: #33476b;
+
+    --danger: #fb7185;
+    --danger-soft: #3b1322;
+    --warn: #fbbf24;
+    --warn-soft: #3b2a0e;
+    --ok: #2dd4bf;
+    --ok-soft: #0d3633;
+    --info: #38bdf8;
+
+    --shadow-sm: 0 2px 10px rgba(2, 6, 23, 0.45);
+    --shadow-md: 0 8px 24px rgba(2, 6, 23, 0.56);
+    --shadow-lg: 0 14px 36px rgba(2, 6, 23, 0.68);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface-2);
+  --color-surface3: var(--surface-3);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-brandsoft: var(--brand-soft);
+  --color-brand2: var(--brand-2);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --color-ok: var(--ok);
+
+  /* 타이포 스케일: 여섯 단계 고정 */
+  --text-2xs: 0.8125rem; /* 13px 라벨·보조 */
+  --text-xs: 0.875rem; /* 14px 메타 */
+  --text-sm: 0.9375rem; /* 15px 본문 기준 */
+  --text-base: 1.0625rem; /* 17px 강조 본문 */
+  --text-lg: 1.25rem; /* 20px 소제목 */
+  --text-xl: 1.5rem; /* 24px 수치 강조 */
+  --text-2xl: 2rem; /* 32px 대표 수치 */
+}
+
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  /* Pretendard 가 있으면 쓰고, 없으면 OS 한글 폰트로 자연스럽게 떨어진다 */
+  font-family:
+    Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  letter-spacing: -0.012em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+/* 숫자는 폭을 고정해 갱신될 때 흔들리지 않게 한다 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.022em;
+  line-height: 1.35;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* 가로 스크롤 줄에서 모바일 스크롤바 숨김 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── 미래형 지도 HUD 글래스 ─────────────────────────────────
+   반투명 프로스티드 글래스 + 1px 정밀 경계 + 상단 미세 하이라이트로
+   3D 도시 지도를 가리지 않으면서도 세련된 공간감과 가독성을 유지한다. */
+.glass {
+  background: color-mix(in srgb, var(--glass) 84%, transparent);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid color-mix(in srgb, var(--brand) 16%, rgba(15, 23, 42, 0.1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 2px 8px rgba(15, 23, 42, 0.06),
+    0 10px 28px rgba(15, 23, 42, 0.09);
+}
+
+@media (prefers-color-scheme: dark) {
+  .glass {
+    background: color-mix(in srgb, var(--glass) 84%, transparent);
+    border-color: rgba(56, 189, 248, 0.2);
+    box-shadow:
+      inset 0 1px 0 rgba(186, 230, 253, 0.12),
+      0 2px 10px rgba(2, 6, 23, 0.42),
+      0 12px 30px rgba(2, 6, 23, 0.38);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* 지도 위 동그란 버튼 */
+.map-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  color: var(--text);
+  font-weight: 700;
+  font-size: var(--text-base);
+}
+
+/* 미래형 시안·코발트 활성 상태 */
+.brand-fill {
+  background: linear-gradient(135deg, #0284c7, #0891b2);
+  color: #ffffff;
+  border-color: rgba(14, 165, 233, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(2, 132, 199, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  .brand-fill {
+    background: linear-gradient(135deg, #38bdf8, #22d3ee);
+    color: #041626;
+    border-color: rgba(125, 211, 252, 0.65);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.4),
+      0 4px 16px rgba(56, 189, 248, 0.28);
+  }
+}
+
+/* 깔끔한 눌림 피드백 */
+.press {
+  transition:
+    transform 0.12s var(--ease-out),
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s,
+    color 0.15s;
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+/* 통 튀어나오는 등장 */
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop-in 0.32s var(--ease-spring) both;
+}
+
+/* 지도 위 버스가 처음 나타날 때 */
+@keyframes bus-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 고른 메뉴 그림이 살짝 흔들린다 */
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-10deg) scale(1.1); }
+  75% { transform: rotate(10deg) scale(1.1); }
+}
+.wiggle {
+  animation: wiggle 0.5s ease-in-out;
+}
+
+/* 지도 바탕에 깔리는 땡땡이 — 지도가 아직 안 떴을 때 비어 보이지 않게 */
+.dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1.2px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+/* 스크롤바 — 존재감을 줄인다 */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-full);
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── 지도 (Leaflet) ───────────────────────────────────────── */
+.leaflet-container {
+  background: var(--bg);
+  font-family: inherit;
+}
+/*
+ * 지도 저작권 표시(© OpenStreetMap)는 가리면 안 된다 — 이용 조건이다.
+ * 하단 메뉴가 화면 아래를 덮으므로 그 위로 올린다.
+ */
+/* leaflet.css 가 나중에 실려 같은 세기의 규칙을 덮는다 — 한 단계 더 세게 */
+.leaflet-container .leaflet-bottom {
+  bottom: var(--dock-h);
+}
+.leaflet-control-attribution {
+  font-size: 10px;
+  border-radius: 6px 0 0 6px;
+}
+/* HTML 마커 — 크기 0 인 자리표시 위에 내용이 떠 있다. Leaflet 기본 상자 무늬를 지운다 */
+.kk-overlay {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
+
+/* 사고처럼 즉시 눈에 띄어야 하는 표시 */
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(198, 40, 40, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(198, 40, 40, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(198, 40, 40, 0);
+  }
+}
+.pulse {
+  animation: pulse-ring 2s ease-out infinite;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fade-up {
+  animation: fade-up 0.2s var(--ease-out) both;
+}
+
+/* 오버레이 배경 */
+.scrim {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+/* 로딩 자리표시 */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.35),
+    transparent
+  );
+  animation: shimmer 1.4s infinite;
+}
+@media (prefers-color-scheme: dark) {
+  .skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.06),
+      transparent
+    );
+  }
+}
+
+/* 움직임을 줄여달라는 설정을 존중한다 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 가로 스크롤 바 우측 페이드 힌트 (모바일에서 더 많은 항목이 있음을 직관적으로 암시) */
+.scroll-fade-r {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 95%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 95%, transparent 100%);
+}
+@media (min-width: 640px) {
+  .scroll-fade-r {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* MapLibre 3D 지도 출처 표시가 하단 메뉴·범례·우측 카메라 캡슐과 겹치지 않도록 배치한다 */
+.maplibregl-ctrl-bottom-left {
+  bottom: 8px !important;
+  left: 8px !important;
+}
+@media (max-width: 639px) {
+  .maplibregl-ctrl-bottom-left {
+    bottom: calc(var(--dock-h) + 46px) !important;
+    left: 78px !important;
+  }
+  .maplibregl-ctrl-attrib.maplibregl-compact {
+    max-width: calc(100vw - 144px);
+    font-size: 10px;
+    line-height: 1.25;
+  }
+}
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgba(248, 251, 255, 0.86);
+  color: #0f172a;
+  border: 1px solid rgba(2, 132, 199, 0.2);
+  backdrop-filter: blur(10px);
+}
+@media (prefers-color-scheme: dark) {
+  .maplibregl-ctrl-attrib.maplibregl-compact {
+    background: rgba(14, 26, 48, 0.86);
+    color: #e2e8f0;
+    border-color: rgba(56, 189, 248, 0.24);
+  }
+}

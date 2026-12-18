@@ -1,0 +1,41 @@
+{
+  "name": "anyanginside",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "verify:geo": "node scripts/verify-geo.mjs",
+    "roads:fetch": "node scripts/fetch-roads.mjs",
+    "cctv:fetch": "node scripts/fetch-cctv.mjs",
+    "hours:fetch": "node scripts/fetch-hours.mjs",
+    "facilities:fetch": "node scripts/fetch-facilities.mjs",
+    "factories:fetch": "node scripts/fetch-factories.mjs",
+    "history:fetch": "node scripts/fetch-history.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.1.0",
+    "fast-xml-parser": "^5.10.1",
+    "hls.js": "^1.7.5",
+    "leaflet": "^1.9.4",
+    "maplibre-gl": "^6.22.0",
+    "next": "16.3.0",
+    "pretendard": "^1.3.9",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "swr": "^2.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/leaflet": "^1.9.20",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.0",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}
