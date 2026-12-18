@@ -56,17 +56,66 @@ export const LINE1_TRACK: LatLng[] = [
 
 export interface Line1StationNode {
   name: string;
+  query: string;
+  lineName: "1호선" | "4호선";
   lat: number;
   lng: number;
   isAnyang?: boolean;
 }
 
 export const LINE1_STATIONS: Line1StationNode[] = [
-  { name: "석수역", lat: 37.43454, lng: 126.90256 },
-  { name: "관악역", lat: 37.41912, lng: 126.90901 },
-  { name: "안양역", lat: 37.40067, lng: 126.92383, isAnyang: true },
-  { name: "명학역", lat: 37.38598, lng: 126.93517 },
-  { name: "금정역", lat: 37.37156, lng: 126.94383 },
+  { name: "석수역", query: "석수", lineName: "1호선", lat: 37.43454, lng: 126.90256, isAnyang: true },
+  { name: "관악역", query: "관악", lineName: "1호선", lat: 37.41912, lng: 126.90901, isAnyang: true },
+  { name: "안양역", query: "안양", lineName: "1호선", lat: 37.40067, lng: 126.92383, isAnyang: true },
+  { name: "명학역", query: "명학", lineName: "1호선", lat: 37.38598, lng: 126.93517, isAnyang: true },
+  { name: "금정역", query: "금정", lineName: "1호선", lat: 37.37156, lng: 126.94383 },
+];
+
+/**
+ * 수도권 4호선(과천선) 안양 구간 실측 선로 중심선 (남서: 금정역 → 범계역 → 평촌역 → 인덕원역 → 북동: 과천 방면).
+ * Overture Maps (2026-11-18.0) 4호선 실측 선로에서 추출 (33정점).
+ */
+export const LINE4_TRACK: LatLng[] = [
+  [37.37057, 126.94397],
+  [37.37113, 126.94371],
+  [37.37307, 126.94281],
+  [37.37347, 126.94262],
+  [37.37418, 126.94229],
+  [37.38478, 126.94246],
+  [37.38882, 126.94785],
+  [37.38901, 126.94819],
+  [37.38993, 126.9509],
+  [37.38995, 126.95099],
+  [37.39015, 126.95155],
+  [37.39039, 126.95228],
+  [37.39431, 126.96386],
+  [37.39598, 126.96881],
+  [37.3976, 126.97356],
+  [37.39789, 126.97436],
+  [37.39808, 126.97475],
+  [37.39867, 126.97559],
+  [37.39899, 126.97595],
+  [37.39943, 126.97631],
+  [37.39946, 126.97633],
+  [37.39967, 126.97652],
+  [37.39988, 126.97666],
+  [37.40009, 126.97676],
+  [37.40022, 126.97679],
+  [37.40042, 126.97683],
+  [37.40137, 126.97691],
+  [37.40223, 126.977],
+  [37.40279, 126.9771],
+  [37.40317, 126.97717],
+  [37.40711, 126.97831],
+  [37.40956, 126.97888],
+  [37.41172, 126.97938],
+];
+
+export const LINE4_STATIONS: Line1StationNode[] = [
+  { name: "금정역", query: "금정", lineName: "4호선", lat: 37.37156, lng: 126.94383 },
+  { name: "범계역", query: "범계", lineName: "4호선", lat: 37.38982, lng: 126.9507, isAnyang: true },
+  { name: "평촌역", query: "평촌", lineName: "4호선", lat: 37.39427, lng: 126.96387, isAnyang: true },
+  { name: "인덕원역", query: "인덕원", lineName: "4호선", lat: 37.40163, lng: 126.97697, isAnyang: true },
 ];
 
 function distM(a: LatLng, b: LatLng): number {
@@ -590,7 +639,44 @@ export function buildLine1StationsGeoJSON(): GeoJSON.FeatureCollection {
     type: "FeatureCollection",
     features: LINE1_STATIONS.map((st) => ({
       type: "Feature",
-      properties: { name: st.name, isAnyang: !!st.isAnyang },
+      properties: {
+        name: st.name,
+        query: st.query,
+        lineName: st.lineName,
+        isAnyang: !!st.isAnyang,
+      },
+      geometry: { type: "Point", coordinates: [st.lng, st.lat] },
+    })),
+  };
+}
+
+export function buildLine4TrackGeoJSON(): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { name: "수도권 전철 4호선 (과천선)" },
+        geometry: {
+          type: "LineString",
+          coordinates: LINE4_TRACK.map(([lat, lng]) => [lng, lat]),
+        },
+      },
+    ],
+  };
+}
+
+export function buildLine4StationsGeoJSON(): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: LINE4_STATIONS.map((st) => ({
+      type: "Feature",
+      properties: {
+        name: st.name,
+        query: st.query,
+        lineName: st.lineName,
+        isAnyang: !!st.isAnyang,
+      },
       geometry: { type: "Point", coordinates: [st.lng, st.lat] },
     })),
   };

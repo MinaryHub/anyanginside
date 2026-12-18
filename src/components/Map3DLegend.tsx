@@ -53,9 +53,11 @@ export default function Map3DLegend({
       title: "대중교통",
       items: [
         { color: "#0052a4", label: "1호선", shape: "bar" },
-        { color: "#0284c7", label: "시내", shape: "dot" },
-        { color: "#0d9488", label: "마을", shape: "dot" },
-        { color: "#e11d48", label: "광역", shape: "dot" },
+        { color: "#00a5de", label: "4호선", shape: "bar" },
+        { color: "#0284c7", label: "정류소", shape: "dot" },
+        { color: "#1c7ed6", label: "시내", shape: "dot" },
+        { color: "#16a34a", label: "마을", shape: "dot" },
+        { color: "#dc2626", label: "광역", shape: "dot" },
         { color: "#d97706", label: "공항", shape: "dot" },
       ],
     });

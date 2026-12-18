@@ -116,14 +116,23 @@ export default function SubwayPanel({
   res,
   isLoading,
   error,
+  selectedStation,
+  onChangeStation,
   onFocusStation,
 }: {
   res?: ApiEnvelope<SubwayPayload>;
   isLoading: boolean;
   error?: unknown;
+  selectedStation?: string;
+  onChangeStation?: (query: string) => void;
   onFocusStation: (lat: number, lng: number) => void;
 }) {
-  const [selectedQuery, setSelectedQuery] = useState<string>("안양");
+  const [innerQuery, setInnerQuery] = useState<string>("안양");
+  const selectedQuery = selectedStation ?? innerQuery;
+  const setSelectedQuery = (q: string) => {
+    setInnerQuery(q);
+    onChangeStation?.(q);
+  };
   const selectedMeta =
     ANYANG_STATIONS_LIST.find((s) => s.query === selectedQuery) ?? ANYANG_STATIONS_LIST[2];
   const { data: altRes, isLoading: altLoading, error: altError } = useSWR<ApiEnvelope<SubwayPayload>>(
@@ -143,6 +152,10 @@ export default function SubwayPanel({
     return () => clearInterval(t);
   }, []);
   const activeCount = d?.trains?.length ?? (d ? d.up.length + d.down.length : 0);
+  const missingKey = Boolean(!activeRes?.ok && activeRes?.notice?.includes("SEOUL_SUBWAY_KEY"));
+  const lineColor = selectedMeta.lineName === "1호선" ? "#0052A4" : "#00A5DE";
+  const upSub = selectedMeta.lineName === "1호선" ? "서울·구로 방면" : "과천·사당 방면";
+  const downSub = selectedMeta.lineName === "1호선" ? "금정·수원 방면" : "금정·오이도 방면";
 
   return (
     <Section
@@ -156,7 +169,7 @@ export default function SubwayPanel({
           )}
           <button
             type="button"
-            onClick={() => onFocusStation(d?.lat ?? selectedMeta.lat, d?.lng ?? selectedMeta.lng)}
+            onClick={() => onFocusStation(selectedMeta.lat, selectedMeta.lng)}
             className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[length:var(--text-2xs)] font-bold text-[var(--info)] hover:bg-[var(--surface-3)]"
           >
             역 위치 ↗
@@ -174,14 +187,22 @@ export default function SubwayPanel({
               key={st.query}
               type="button"
               aria-pressed={on}
-              onClick={() => setSelectedQuery(st.query)}
-              className={`press rounded-full border px-2 py-0.5 text-[11px] font-bold transition ${
+              onClick={() => {
+                setSelectedQuery(st.query);
+                onFocusStation(st.lat, st.lng);
+              }}
+              className={`press inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold transition ${
                 on
                   ? "border-transparent text-white"
                   : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
               style={on ? { background: badgeColor } : undefined}
             >
+              <span
+                aria-hidden
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: on ? "#ffffff" : badgeColor }}
+              />
               {st.query}
             </button>
           );
@@ -190,6 +211,45 @@ export default function SubwayPanel({
 
       {activeLoading && !d ? (
         <Skeleton rows={2} />
+      ) : missingKey ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-[var(--radius)] bg-[var(--surface-2)] p-2.5">
+              <div className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: lineColor }}
+                />
+                <span className="text-[length:var(--text-xs)] font-extrabold text-[var(--text)]">
+                  ▲ 상행
+                </span>
+              </div>
+              <p className="mt-1 text-[length:var(--text-2xs)] font-semibold text-[var(--text-muted)]">
+                {upSub}
+              </p>
+            </div>
+            <div className="rounded-[var(--radius)] bg-[var(--surface-2)] p-2.5">
+              <div className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: lineColor }}
+                />
+                <span className="text-[length:var(--text-xs)] font-extrabold text-[var(--text)]">
+                  ▼ 하행
+                </span>
+              </div>
+              <p className="mt-1 text-[length:var(--text-2xs)] font-semibold text-[var(--text-muted)]">
+                {downSub}
+              </p>
+            </div>
+          </div>
+          <Notice>
+            지도에 1호선(석수·관악·안양·명학·금정)과 4호선(금정·범계·평촌·인덕원) 실측 선로를 표시 중입니다.
+            실시간 열차 도착 시간은 <code className="font-mono text-[10px]">SEOUL_SUBWAY_KEY</code> 설정 시 활성화됩니다.
+          </Notice>
+        </div>
       ) : !activeRes?.ok ? (
         <Unavailable reason={activeRes?.notice} error={activeError} />
       ) : !d || (d.up.length === 0 && d.down.length === 0) ? (

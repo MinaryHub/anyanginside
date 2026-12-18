@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Section, Skeleton, Empty, LiveDot, Notice, Unavailable } from "@/components/ui";
 import { BUS_CROWD, formatDistance } from "@/lib/format";
+import { ANYANG_BUS_ROUTES, type AnyangBusRouteMeta } from "@/lib/anyangTransitData";
 import type {
   TransitPayload,
   ApiEnvelope,
@@ -10,6 +11,10 @@ import type {
   BusStop,
   BusPositionsPayload,
 } from "@/lib/types";
+
+const BUS_ROUTE_BY_NAME = new Map<string, AnyangBusRouteMeta>(
+  ANYANG_BUS_ROUTES.map((r) => [r.name, r]),
+);
 
 /**
  * 남은 시간에 따라 색을 달리해 "지금 뛰어야 하는지" 를 한눈에 보이게 한다.
@@ -175,27 +180,55 @@ export default function TransitPanel({
 
   const runningRoutes = liveRoutes.filter((r) => r.positions.length > 0);
   const totalRunningBuses = runningRoutes.reduce((sum, r) => sum + r.positions.length, 0);
+  const useStaticCatalog = runningRoutes.length === 0 && ANYANG_BUS_ROUTES.length > 0;
+  const catalogItems = useStaticCatalog
+    ? ANYANG_BUS_ROUTES.map((r) => ({
+        routeId: r.id,
+        routeName: r.name,
+        category: r.category,
+        liveCount: 0,
+      }))
+    : runningRoutes.map((r) => ({
+        routeId: r.routeId,
+        routeName: r.routeName,
+        category: r.category ?? "city",
+        liveCount: r.positions.length,
+      }));
   const catCounts = {
-    all: runningRoutes.length,
-    city: runningRoutes.filter((r) => (r.category ?? "city") === "city").length,
-    village: runningRoutes.filter((r) => r.category === "village").length,
-    express: runningRoutes.filter((r) => r.category === "express").length,
-    airport: runningRoutes.filter((r) => r.category === "airport").length,
+    all: catalogItems.length,
+    city: catalogItems.filter((r) => r.category === "city").length,
+    village: catalogItems.filter((r) => r.category === "village").length,
+    express: catalogItems.filter((r) => r.category === "express").length,
+    airport: catalogItems.filter((r) => r.category === "airport").length,
   };
   const filteredRoutes =
     catTab === "all"
-      ? runningRoutes
-      : runningRoutes.filter((r) => (r.category ?? "city") === catTab);
+      ? catalogItems
+      : catalogItems.filter((r) => r.category === catTab);
 
   return (
     <div className="space-y-4">
-      {runningRoutes.length > 0 && (
+      {catalogItems.length > 0 && (
         <Section
-          title={`시내 운행 버스 ${totalRunningBuses}대 · ${runningRoutes.length}개 노선`}
-          right={<LiveDot live />}
+          title={
+            useStaticCatalog
+              ? `안양시 주요 버스 노선 (${catalogItems.length}개)`
+              : `시내 운행 버스 ${totalRunningBuses}대 · ${runningRoutes.length}개 노선`
+          }
+          right={
+            useStaticCatalog ? (
+              <span className="text-[length:var(--text-2xs)] font-bold text-[var(--info)]">
+                경로 안내
+              </span>
+            ) : (
+              <LiveDot live />
+            )
+          }
         >
           <p className="mb-2 text-[length:var(--text-2xs)] text-[var(--text-muted)]">
-            안양 전 구역 실시간 운행 중{totalBusStops > 0 ? ` · 정류소 ${totalBusStops}곳 표시` : ""} · 노선을 누르면 경로와 위치를 추적합니다
+            {useStaticCatalog
+              ? `OSM 실측 노선망${totalBusStops > 0 ? ` · 정류소 ${totalBusStops}곳 표시` : ""} · 노선을 누르면 지도에 경로를 강조합니다`
+              : `안양 전 구역 실시간 운행 중${totalBusStops > 0 ? ` · 정류소 ${totalBusStops}곳 표시` : ""} · 노선을 누르면 경로와 위치를 추적합니다`}
           </p>
           <div className="mb-2.5 flex flex-wrap gap-1">
             {(
@@ -230,14 +263,18 @@ export default function TransitPanel({
           <div className="flex max-h-[172px] flex-wrap gap-1.5 overflow-y-auto pr-0.5">
             {filteredRoutes.map((r) => {
               const active = trackedRouteId === r.routeId;
-              const dotColor = ROUTE_CAT_COLOR[r.category ?? "city"] ?? "#1c7ed6";
+              const dotColor = ROUTE_CAT_COLOR[r.category] ?? "#1c7ed6";
               return (
                 <button
                   key={r.routeId}
                   type="button"
                   onClick={() => onTrackRoute(r.routeId, r.routeName)}
                   aria-pressed={active}
-                  title={`${r.routeName}번 실시간 위치·노선 경로 보기`}
+                  title={
+                    useStaticCatalog
+                      ? `${r.routeName}번 버스 노선 경로 보기`
+                      : `${r.routeName}번 실시간 위치·노선 경로 보기`
+                  }
                   className={`inline-flex items-center gap-1.5 rounded-[var(--radius-full)] border px-2.5 py-1 text-[11.5px] font-bold transition ${
                     active
                       ? "border-[var(--ink)] bg-[var(--brand-2)] text-[var(--ink)] shadow-[var(--shadow-sm)]"
@@ -250,9 +287,11 @@ export default function TransitPanel({
                     aria-hidden
                   />
                   <span>{r.routeName}</span>
-                  <span className="tabular-nums text-[10px] opacity-70">
-                    {r.positions.length}
-                  </span>
+                  {r.liveCount > 0 && (
+                    <span className="tabular-nums text-[10px] opacity-70">
+                      {r.liveCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -382,14 +421,41 @@ export default function TransitPanel({
                   <div className="py-1">
                     {s.routes && s.routes.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
-                        {s.routes.map((rn) => (
-                          <span
-                            key={rn}
-                            className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[length:var(--text-2xs)] font-bold text-[var(--text-muted)]"
-                          >
-                            {rn}
-                          </span>
-                        ))}
+                        {s.routes.map((rn) => {
+                          const match = BUS_ROUTE_BY_NAME.get(rn);
+                          const active = Boolean(match && trackedRouteId === match.id);
+                          if (match) {
+                            return (
+                              <button
+                                key={rn}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onTrackRoute(match.id, match.name)}
+                                title={`${match.name}번 버스 노선 경로 보기`}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[length:var(--text-2xs)] font-bold transition ${
+                                  active
+                                    ? "border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]"
+                                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--brand)]/50"
+                                }`}
+                              >
+                                <span
+                                  aria-hidden
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ background: ROUTE_CAT_COLOR[match.category] ?? "#1c7ed6" }}
+                                />
+                                {rn}
+                              </button>
+                            );
+                          }
+                          return (
+                            <span
+                              key={rn}
+                              className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[length:var(--text-2xs)] font-bold text-[var(--text-muted)]"
+                            >
+                              {rn}
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-[length:var(--text-xs)] text-[var(--text-muted)]">

@@ -44,9 +44,12 @@ import {
   appendSubwayTrains3D,
   buildLine1StationsGeoJSON,
   buildLine1TrackGeoJSON,
+  buildLine4StationsGeoJSON,
+  buildLine4TrackGeoJSON,
   headingToKoreanDir,
   type Vehicle3DBatch,
 } from "@/lib/transit3d";
+import { ANYANG_BUS_ROUTES } from "@/lib/anyangTransitData";
 import { SubwayTrackSync } from "@/lib/subwaySync";
 import { buildDataPillarsGeoJSON } from "@/lib/data3d";
 import { industryGroup } from "@/lib/factories";
@@ -132,6 +135,13 @@ import type {
 } from "@/lib/types";
 
 const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const BUS_ROUTE_META_MAP = new Map(ANYANG_BUS_ROUTES.map((r) => [r.id, r]));
+const BUS_ROUTE_CAT_COLOR: Record<string, string> = {
+  city: "#1c7ed6",
+  village: "#16a34a",
+  express: "#dc2626",
+  airport: "#d97706",
+};
 const TERRARIUM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 const STYLE_LS_KEY = "anyang:ofm-liberty-style:v1";
 const STYLE_LS_TTL_MS = 24 * 60 * 60_000;
@@ -850,7 +860,7 @@ export interface Map3DProps {
   onSelectCurrency?: (m: LocalCurrencyMerchant) => void;
   onSelectFactory?: (f: FactoryItem) => void;
   onSelectDong?: (dongName: string) => void;
-  onSelectSubway?: () => void;
+  onSelectSubway?: (stationQuery?: string) => void;
   onSelectBus?: (routeId: string, routeName: string) => void;
   onSelectAircraft?: (a: Aircraft) => void;
   onSelectFutureRailStation?: (st: FutureRailStation) => void;
@@ -1467,6 +1477,8 @@ export default function Map3D(props: Map3DProps) {
           map.addSource("tracked-route-src", { type: "geojson", data: emptyFC() });
           map.addSource("line1-track-src", { type: "geojson", data: buildLine1TrackGeoJSON() });
           map.addSource("line1-stations-src", { type: "geojson", data: buildLine1StationsGeoJSON() });
+          map.addSource("line4-track-src", { type: "geojson", data: buildLine4TrackGeoJSON() });
+          map.addSource("line4-stations-src", { type: "geojson", data: buildLine4StationsGeoJSON() });
           map.addSource("future-rail-lines-src", {
             type: "geojson",
             data: buildFutureRailLinesGeoJSON(latestRef.current.selectedFutureRailLineId),
@@ -2161,6 +2173,42 @@ export default function Map3D(props: Map3DProps) {
             },
             beforeBuildings,
           );
+          map.addLayer(
+            {
+              id: "line4-track-casing",
+              type: "line",
+              source: "line4-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#ffffff",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 5.5, 16, 11],
+                "line-opacity": 0.85,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-track-line",
+              type: "line",
+              source: "line4-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#00a5de",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.2, 16, 6.8],
+                "line-opacity": 0.92,
+              },
+            },
+            beforeBuildings,
+          );
 
           // ── 안양 4대 산 · 2대 호수 3D 등산·산책로 (지형 밀착 라인) ──
           const initTrailsVis = latestRef.current.activeLayers.trails ? "visible" : "none";
@@ -2310,9 +2358,9 @@ export default function Map3D(props: Map3DProps) {
                 "line-join": "round",
               },
               paint: {
-                "line-color": "#1c7ed6",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.8, 16, 3.4],
-                "line-opacity": 0.34,
+                "line-color": ["coalesce", ["get", "color"], "#1c7ed6"],
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.4, 14, 2.2, 16, 3.6],
+                "line-opacity": ["coalesce", ["get", "opacity"], 0.42],
               },
             },
             beforeBuildings,
@@ -2582,32 +2630,49 @@ export default function Map3D(props: Map3DProps) {
             },
           });
 
-          // ── 안양시 전체 버스 정류소 422곳 (줌 단계별 밀도 조절로 시내 전역 표시) ──
+          // ── 안양시 전체 버스 정류소 600곳+ (원거리 점 표시 → 근접 아이콘·이름 전환) ──
+          map.addLayer({
+            id: "stops-dots",
+            type: "circle",
+            source: "stops-src",
+            minzoom: 11.2,
+            maxzoom: 14.0,
+            layout: { visibility: initTransitVis },
+            paint: {
+              "circle-color": "#0284c7",
+              "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 1.1,
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.5, 2.2, 13.5, 3.6],
+              "circle-opacity": ["interpolate", ["linear"], ["zoom"], 11.5, 0.72, 13.2, 0.85, 13.9, 0],
+              "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 11.5, 0.85, 13.9, 0],
+            },
+          });
           map.addLayer({
             id: "stops-points",
             type: "symbol",
             source: "stops-src",
-            // 멀리서는 정류소가 필요 없다 — 동네 줌부터 표지 아이콘으로 나타난다
-            minzoom: 14,
+            minzoom: 13.2,
             layout: {
+              visibility: initTransitVis,
               "icon-image": "stop-bus",
-              "icon-size": ["interpolate", ["linear"], ["zoom"], 14, 0.74, 15.5, 0.92, 17, 1.08],
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 13.2, 0.68, 15.0, 0.9, 17, 1.08],
               // 길 양쪽 정류소처럼 겹치면 하나만 — 가까이 가면 둘 다 보인다
               "icon-allow-overlap": false,
               "icon-padding": 1,
             },
             paint: {
-              "icon-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.5, 1],
+              "icon-opacity": ["interpolate", ["linear"], ["zoom"], 13.2, 0, 13.7, 1],
             },
           });
           map.addLayer({
             id: "stops-labels",
             type: "symbol",
             source: "stops-src",
-            minzoom: 15.3,
+            minzoom: 14.6,
             layout: {
+              visibility: initTransitVis,
               "text-field": ["get", "name"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 15.3, 10, 17, 11.5],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 14.6, 10, 17, 11.5],
               "text-offset": [0, 1.35],
               "text-anchor": "top",
               "text-padding": 3,
@@ -2778,6 +2843,38 @@ export default function Map3D(props: Map3DProps) {
             },
             paint: {
               "text-color": "#003974",
+              "text-halo-color": "rgba(255,255,255,0.96)",
+              "text-halo-width": 2.2,
+            },
+          });
+
+          // ── 수도권 4호선 역 노드 (금정·범계·평촌·인덕원) ──
+          map.addLayer({
+            id: "line4-stations-dots",
+            type: "circle",
+            source: "line4-stations-src",
+            layout: { visibility: initTransitVis },
+            paint: {
+              "circle-color": "#ffffff",
+              "circle-radius": ["case", ["get", "isAnyang"], 7.5, 5],
+              "circle-stroke-width": ["case", ["get", "isAnyang"], 3.5, 2.5],
+              "circle-stroke-color": "#00a5de",
+            },
+          });
+          map.addLayer({
+            id: "line4-stations-labels",
+            type: "symbol",
+            source: "line4-stations-src",
+            layout: {
+              visibility: initTransitVis,
+              "text-field": ["get", "name"],
+              "text-size": ["case", ["get", "isAnyang"], 12, 10.5],
+              "text-offset": [0, 1.35],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": "#006d94",
               "text-halo-color": "rgba(255,255,255,0.96)",
               "text-halo-width": 2.2,
             },
@@ -3073,6 +3170,8 @@ export default function Map3D(props: Map3DProps) {
             "vehicles-labels",
             "line1-stations-dots",
             "line1-stations-labels",
+            "line4-stations-dots",
+            "line4-stations-labels",
             "future-rail-stations-dots",
             "future-rail-stations-labels",
             "trails-anchors-dots",
@@ -3082,6 +3181,7 @@ export default function Map3D(props: Map3DProps) {
             "cctv-points",
             "cctv-labels",
             "stops-points",
+            "stops-dots",
             "stops-labels",
             "data-pillars-3d",
             "ev-points",
@@ -3094,6 +3194,7 @@ export default function Map3D(props: Map3DProps) {
             "factories-clusters",
             "future-rail-line",
             "trails-line",
+            "bus-routes-line",
           ];
           const priorityRank = new Map<string, number>(
             priorityLayers.map((id, idx) => [id, idx]),
@@ -3306,13 +3407,35 @@ export default function Map3D(props: Map3DProps) {
                   accent: tType ? "#e11d48" : "#0052a4",
                 });
               }
-            } else if (lid === "stops-points" || lid === "stops-labels") {
+            } else if (lid === "stops-points" || lid === "stops-dots" || lid === "stops-labels") {
               setHoverTip({
                 x,
                 y,
                 title: String(propsObj.name ?? "버스 정류소"),
-                subtitle: "클릭해 실시간 도착 버스 보기",
+                subtitle: "클릭해 경유 노선·도착 정보 보기",
                 accent: "#0284c7",
+              });
+            } else if (
+              lid === "line1-stations-dots" ||
+              lid === "line1-stations-labels" ||
+              lid === "line4-stations-dots" ||
+              lid === "line4-stations-labels"
+            ) {
+              const isLine4 = lid.startsWith("line4-") || propsObj.lineName === "4호선";
+              setHoverTip({
+                x,
+                y,
+                title: String(propsObj.name ?? "전철역"),
+                subtitle: `${isLine4 ? "4호선(과천선)" : "1호선(경부선)"} · 클릭해 역 정보 보기`,
+                accent: isLine4 ? "#00a5de" : "#0052a4",
+              });
+            } else if (lid === "bus-routes-line") {
+              setHoverTip({
+                x,
+                y,
+                title: `${String(propsObj.routeName ?? "")}번 버스`,
+                subtitle: "클릭해 이 노선 경로 강조",
+                accent: String(propsObj.color ?? "#1c7ed6"),
               });
             } else if (
               lid === "places-points" ||
@@ -3464,6 +3587,13 @@ export default function Map3D(props: Map3DProps) {
               return;
             }
 
+            if (lid === "bus-routes-line") {
+              if (typeof propsObj.routeId === "string") {
+                p.onSelectBus?.(propsObj.routeId, String(propsObj.routeName ?? ""));
+              }
+              return;
+            }
+
             // 버스 이외의 다른 곳을 누르면 표시 중인 버스 노선 경로를 자동으로 닫는다
             p.onClearTrack?.();
 
@@ -3482,8 +3612,13 @@ export default function Map3D(props: Map3DProps) {
               if (found) p.onSelectMedical?.(found);
               return;
             }
-            if (lid === "line1-stations-dots" || lid === "line1-stations-labels") {
-              p.onSelectSubway?.();
+            if (
+              lid === "line1-stations-dots" ||
+              lid === "line1-stations-labels" ||
+              lid === "line4-stations-dots" ||
+              lid === "line4-stations-labels"
+            ) {
+              p.onSelectSubway?.(String(propsObj.query ?? "안양"));
               return;
             }
             if (lid === "future-rail-stations-dots" || lid === "future-rail-stations-labels") {
@@ -3540,7 +3675,7 @@ export default function Map3D(props: Map3DProps) {
               if (found) p.onSelectCctv(found);
               return;
             }
-            if (lid === "stops-points" || lid === "stops-labels") {
+            if (lid === "stops-points" || lid === "stops-dots" || lid === "stops-labels") {
               const found = p.busStops.find((x) => x.stationId === propsObj.id);
               if (found) p.onSelectStop(found);
               return;
@@ -4595,9 +4730,16 @@ export default function Map3D(props: Map3DProps) {
     for (const lid of [
       "line1-track-casing",
       "line1-track-line",
+      "line4-track-casing",
+      "line4-track-line",
       "bus-routes-line",
       "line1-stations-dots",
       "line1-stations-labels",
+      "line4-stations-dots",
+      "line4-stations-labels",
+      "stops-dots",
+      "stops-points",
+      "stops-labels",
     ]) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", transitVis);
     }
@@ -4612,10 +4754,37 @@ export default function Map3D(props: Map3DProps) {
       if (src) src.setData(data);
     };
 
-    // 배경 다중 노선선은 도로 교차로에서 여러 노선의 상·하행 선이 겹쳐 X자 혼잡을 만들므로
-    // 기본 화면에서는 그리지 않고, 버스를 눌러 특정 노선을 추적할 때(tracked-route-src)만
-    // 중앙선 보정된 단일 경로선으로 선명하게 표시한다. (실제 3D 버스 주행에는 busPaths 전체를 그대로 사용)
-    setSrc("bus-routes-src", emptyFC());
+    // 대중교통 레이어 활성 시 안양 관내 실측 버스 노선망을 카테고리별 색상으로 표시하고,
+    // 특정 노선 추적 중에는 배경 노선 투명도를 낮춰 추적 노선이 또렷하게 부각되도록 한다.
+    if (p.activeLayers.transit) {
+      const bgOpacity = p.trackedRoutePath?.length ? 0.16 : 0.42;
+      const routeFeatures: GeoJSON.Feature[] = [];
+      for (const [routeId, segs] of Object.entries(p.busPaths)) {
+        if (!segs || segs.length === 0) continue;
+        const meta = BUS_ROUTE_META_MAP.get(routeId);
+        const color = meta ? (BUS_ROUTE_CAT_COLOR[meta.category] ?? "#1c7ed6") : "#1c7ed6";
+        const routeName = meta?.name ?? routeId.replace(/^osm-bus:/, "");
+        for (const chunk of segs) {
+          if (chunk.length < 2) continue;
+          routeFeatures.push({
+            type: "Feature",
+            properties: {
+              routeId,
+              routeName,
+              color,
+              opacity: bgOpacity,
+            },
+            geometry: {
+              type: "LineString",
+              coordinates: chunk.map(([lat, lng]) => [lng, lat]),
+            },
+          });
+        }
+      }
+      setSrc("bus-routes-src", { type: "FeatureCollection", features: routeFeatures });
+    } else {
+      setSrc("bus-routes-src", emptyFC());
+    }
 
     /** 1회 폴링 누락(허브 간 공백 등) 시 급작스러운 점멸을 막는 관성 유예 (ms) */
     const GRACE_COAST_MS = 24_000;
@@ -5313,7 +5482,7 @@ export default function Map3D(props: Map3DProps) {
   useEffect(() => {
     if (!mapReady) return;
     syncTransit3D();
-  }, [mapReady, busPositions, busPaths, subway, aircraft, activeLayers.transit, activeLayers.flights]);
+  }, [mapReady, busPositions, busPaths, trackedRoutePath, subway, aircraft, activeLayers.transit, activeLayers.flights]);
 
   // WASD 키보드 네비게이션 (한글 IME 무관하게 물리 키코드 KeyW/A/S/D 지원, Q/E 시점 회전, Shift 고속 이동)
   useEffect(() => {

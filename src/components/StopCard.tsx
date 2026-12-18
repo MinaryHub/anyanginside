@@ -3,7 +3,19 @@
 import MapCard from "@/components/MapCard";
 import { Empty } from "@/components/ui";
 import { BUS_CROWD, formatDistance } from "@/lib/format";
+import { ANYANG_BUS_ROUTES, type AnyangBusRouteMeta } from "@/lib/anyangTransitData";
 import type { BusStop } from "@/lib/types";
+
+const BUS_ROUTE_BY_NAME = new Map<string, AnyangBusRouteMeta>(
+  ANYANG_BUS_ROUTES.map((r) => [r.name, r]),
+);
+
+const CAT_COLOR: Record<string, string> = {
+  city: "#1c7ed6",
+  village: "#16a34a",
+  express: "#dc2626",
+  airport: "#d97706",
+};
 
 /** 남은 시간에 따라 색을 달리해 "지금 뛰어야 하는지" 를 한눈에 */
 function eta(sec: number | null) {
@@ -92,6 +104,10 @@ export default function StopCard({
             <p className="text-[length:var(--text-xs)] text-[var(--text-muted)]">
               실시간 도착 정보를 불러오는 중…
             </p>
+          ) : passingRoutes.length > 0 ? (
+            <p className="text-[length:var(--text-xs)] text-[var(--text-muted)]">
+              경유 노선을 누르면 지도에 버스 경로가 표시됩니다.
+            </p>
           ) : (
             <Empty>지금 도착 예정인 버스가 없습니다.</Empty>
           )}
@@ -100,15 +116,43 @@ export default function StopCard({
               <p className="mb-1.5 text-[length:var(--text-2xs)] font-bold text-[var(--text-muted)]">
                 경유 노선 ({passingRoutes.length}개)
               </p>
-              <div className="flex flex-wrap gap-1">
-                {passingRoutes.map((name) => (
-                  <span
-                    key={name}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-[length:var(--text-2xs)] font-bold text-[var(--text)]"
-                  >
-                    {name}
-                  </span>
-                ))}
+              <div className="flex flex-wrap gap-1.5">
+                {passingRoutes.map((name) => {
+                  const match = BUS_ROUTE_BY_NAME.get(name);
+                  const active = Boolean(match && trackedRouteId === match.id);
+                  const dotColor = match ? (CAT_COLOR[match.category] ?? "#1c7ed6") : undefined;
+                  if (match) {
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onTrackRoute(match.id, match.name)}
+                        title={`${match.name}번 버스 노선 경로 보기`}
+                        className={`press inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[length:var(--text-2xs)] font-bold transition ${
+                          active
+                            ? "border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]"
+                            : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--brand)]/50 hover:bg-[var(--surface-3)]"
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ background: dotColor }}
+                        />
+                        <span>{name}</span>
+                      </button>
+                    );
+                  }
+                  return (
+                    <span
+                      key={name}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-[length:var(--text-2xs)] font-bold text-[var(--text)]"
+                    >
+                      {name}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}

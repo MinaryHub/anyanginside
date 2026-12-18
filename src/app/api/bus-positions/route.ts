@@ -543,9 +543,15 @@ async function scanFleetTargets(
 async function allAnyangRoutes() {
   const dataKey = process.env.GBIS_SERVICE_KEY;
   if (!dataKey) {
-    return fail(
-      { routes: [], totalRoutes: ANYANG_BUS_ROUTES.length, totalBuses: 0, updatedAt: "" } satisfies BusFleetPayload,
-      "버스 인증키가 설정되지 않았습니다.",
+    return ok(
+      {
+        routes: [],
+        totalRoutes: ANYANG_BUS_ROUTES.length,
+        totalBuses: 0,
+        updatedAt: nowISO(),
+      } satisfies BusFleetPayload,
+      "실시간 위치 인증키 미등록으로 안양시 버스 노선·정류소 정보를 표시합니다.",
+      60,
     );
   }
 

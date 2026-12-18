@@ -427,6 +427,7 @@ function DashboardInner({
   const savedStops = useSavedStops();
   const homeDong = useHomeDong();
   const [tracked, setTracked] = useState<{ id: string; name: string } | null>(null);
+  const [selectedSubwayStation, setSelectedSubwayStation] = useState<string>("안양");
   const clearTracked = useCallback(() => {
     setTracked((cur) => (cur ? null : cur));
   }, []);
@@ -1874,6 +1875,8 @@ function DashboardInner({
             res={effectiveSubway}
             isLoading={!effectiveSubway && subway.isLoading}
             error={subway.error}
+            selectedStation={selectedSubwayStation}
+            onChangeStation={setSelectedSubwayStation}
             onFocusStation={(lat, lng) => {
               focus(lat, lng, 320);
               revealMap();
@@ -2142,7 +2145,10 @@ function DashboardInner({
             onSelectCurrency={selectCurrencyMerchant}
             onSelectFactory={selectFactory}
             onSelectDong={(name) => toggleDong({ name })}
-            onSelectSubway={() => {
+            onSelectSubway={(stationQuery) => {
+              if (stationQuery && stationQuery !== "금정") {
+                setSelectedSubwayStation(stationQuery);
+              }
               setMode("transit");
               setSheetOpen(true);
             }}

@@ -136,15 +136,16 @@ export async function GET(req: Request) {
   const arrivalKey = process.env.GBIS_SERVICE_KEY;
   const stationKey = process.env.GG_DATA_KEY;
 
-  // 단일 정류소 온디맨드 도착 조회 (지도에서 422곳 중 아무 정류소나 클릭 시 1건만 조회)
-  const singleStationId = (sp.get("stationId") ?? "").replace(/[^0-9]/g, "").slice(0, 15);
+  // 단일 정류소 온디맨드 도착 조회 (숫자형 GBIS ID + osm:/ov: 정적 정류소 ID 모두 지원)
+  const singleStationId = (sp.get("stationId") ?? "").replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 48);
   if (singleStationId) {
     const all = await fetchAnyangStations(stationKey);
     const st = all.find((s) => s.stationId === singleStationId);
     if (!st) return fail(EMPTY, "안양시 정류소 목록에서 해당 정류소를 찾지 못했습니다.");
+    const isGbisNumericId = /^\d+$/.test(st.stationId);
     let arrivals: BusArrival[] = [];
     let failed = false;
-    if (arrivalKey) {
+    if (arrivalKey && isGbisNumericId) {
       try {
         arrivals = await fetchArrivals(arrivalKey, st.stationId);
       } catch (e) {
@@ -170,8 +171,8 @@ export async function GET(req: Request) {
         source: failed ? "osm" : "gbis",
         updatedAt: nowISO(),
       } satisfies TransitPayload,
-      failed ? "실시간 도착정보를 일시적으로 불러오지 못해 경유 노선 정보만 표시합니다." : undefined,
-      failed ? undefined : CACHE_SEC,
+      failed ? "실시간 도착정보가 연동되지 않아 정류소 위치와 경유 노선 정보만 표시합니다." : undefined,
+      failed ? CACHE_SEC : CACHE_SEC,
     );
   }
 
