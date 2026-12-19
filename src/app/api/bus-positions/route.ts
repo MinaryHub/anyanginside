@@ -26,8 +26,8 @@ const CACHE_SEC = 10;
 const SWR_SEC = 4;
 
 /** 전 시내 통합 스냅샷 CDN 캐시 — 모든 동시 접속자가 1개의 스냅샷을 공유한다 */
-const ALL_CACHE_SEC = 20;
-const ALL_SWR_SEC = 12;
+const ALL_CACHE_SEC = 12;
+const ALL_SWR_SEC = 6;
 
 const ROUTE_CAT_MAP = new Map(ANYANG_BUS_ROUTES.map((r) => [r.id, r.category]));
 const ROUTE_META_MAP = new Map(ANYANG_BUS_ROUTES.map((r) => [r.id, r]));
@@ -557,7 +557,7 @@ async function allAnyangRoutes() {
 
   try {
     const nightMode = isLateNightKst();
-    const fleetTtlMs = nightMode ? 120_000 : 25_000;
+    const fleetTtlMs = nightMode ? 120_000 : 18_000;
     const arrivalTtlMs = nightMode ? 120_000 : 35_000;
     const cdnSec = nightMode ? 60 : ALL_CACHE_SEC;
 
@@ -609,7 +609,7 @@ async function allAnyangRoutes() {
     const cached = await fetchWithSharedCache<BusFleetPayload>({
       key: FLEET_CACHE_KEY,
       ttlMs: fleetTtlMs,
-      staleWhileRevalidateMs: 60 * 60_000,
+      staleWhileRevalidateMs: nightMode ? 60 * 60_000 : 90_000,
       scheduleBackground: (task) => after(() => task.then(() => undefined, () => undefined)),
       staleMaxMs: 6 * 60 * 60_000,
       failCooldownMs: 20_000,
@@ -633,11 +633,18 @@ async function allAnyangRoutes() {
       },
     });
 
+    const snapObsMs =
+      typeof cached.value.observedAt === "number" && Number.isFinite(cached.value.observedAt)
+        ? cached.value.observedAt
+        : Date.parse(cached.value.updatedAt || "");
+    const snapAgeMs = Number.isFinite(snapObsMs) ? Date.now() - snapObsMs : 0;
+    const isAgingSwr = !nightMode && snapAgeMs > fleetTtlMs + 5_000;
+
     return ok(
       cached.value,
       cached.stale ? "실시간 버스 서버가 혼잡해 직전 위치 스냅샷을 표시합니다." : undefined,
-      cached.stale ? 15 : cdnSec,
-      ALL_SWR_SEC,
+      cached.stale ? 15 : isAgingSwr ? 2 : cdnSec,
+      isAgingSwr ? 2 : ALL_SWR_SEC,
     );
   } catch (e) {
     console.error("[bus-positions:all]", e);

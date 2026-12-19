@@ -1,6 +1,5 @@
 import {
   advanceFromAnchor,
-  distM,
   signedRoadDeltaM,
   type LatLng,
   type PathAnchor,
@@ -60,12 +59,12 @@ export function maxForwardDistanceM(
 ): number {
   const hasGap = typeof stopGapM === "number" && Number.isFinite(stopGapM) && stopGapM >= 35;
   if (category === "express" || category === "airport") {
-    return hasGap ? Math.max(45, Math.min(2_400, stopGapM * 0.95)) : 650;
+    return hasGap ? Math.max(450, Math.min(2_400, stopGapM * 1.25)) : 750;
   }
   if (category === "village") {
-    return hasGap ? Math.max(30, Math.min(600, stopGapM * 0.94)) : 280;
+    return hasGap ? Math.max(220, Math.min(650, stopGapM * 1.2)) : 320;
   }
-  return hasGap ? Math.max(35, Math.min(1_050, stopGapM * 0.95)) : 400;
+  return hasGap ? Math.max(280, Math.min(1_200, stopGapM * 1.25)) : 460;
 }
 
 /** GBIS 수집·전송 기본 지연 추정치 (초) */
@@ -303,8 +302,7 @@ export function computeCalibratedBusPos(params: {
       reachedEnd: true,
     };
   }
-  const actualMoved = distM(params.stopPos, adv.pos);
-  const saturated = adv.reachedEnd || forwardM >= maxCap * 0.985 || actualMoved < forwardM * 0.35;
+  const saturated = adv.reachedEnd || forwardM >= maxCap * 0.985 || adv.movedM < forwardM * 0.35;
   return {
     pos: adv.pos,
     heading: adv.heading,

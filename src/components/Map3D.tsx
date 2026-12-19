@@ -5678,7 +5678,7 @@ export default function Map3D(props: Map3DProps) {
           cur.activeLayers.transit &&
             (hasSubwayData(cur.subway) || subwaySyncRef.current?.hasActive()),
         );
-        const minInterval = busMarksRef.current.size > 40 ? 95 : 55;
+        const minInterval = busMarksRef.current.size > 80 ? 75 : 50;
         if (t - lastVehicleDrawRef.current < minInterval) {
           busRafRef.current = requestAnimationFrame(tick);
           return;

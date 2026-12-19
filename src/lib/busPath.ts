@@ -101,7 +101,13 @@ function splitDiscontinuous(line: LatLng[]): LatLng[][] {
   return chunks;
 }
 
-/** 단일 폴리라인 또는 다중 구간 배열을 안전한 연속 도로 구간 배열로 정규화한다 */
+/**
+ * 단일 폴리라인 또는 이미 연속 구간으로 분리된 다중 구간 배열을 정규화한다.
+ * - 단일 `LatLng[]` 입력은 `MAX_SEGMENT_GAP_M` 기준으로 불연속 점프를 끊는다.
+ * - 이미 연속 구간 단위로 분리·RDP 단순화된 `LatLng[][]` 입력(예: `anyang-bus-routes.json`)은
+ *   직선 간선도로(안양로·경수대로·시민대로 등)가 450m~4km 단일 선분으로 압축돼 있으므로
+ *   재분할하지 않고 그대로 보존한다.
+ */
 export function toSegments(input: RoutePathInput | null | undefined): RouteSegments {
   if (!input || input.length === 0) return [];
   const first = input[0];
@@ -111,7 +117,7 @@ export function toSegments(input: RoutePathInput | null | undefined): RouteSegme
   const out: RouteSegments = [];
   for (const part of input as LatLng[][]) {
     if (Array.isArray(part) && part.length >= 2) {
-      out.push(...splitDiscontinuous(part));
+      out.push(part);
     }
   }
   return out;

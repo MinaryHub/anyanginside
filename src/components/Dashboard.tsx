@@ -899,9 +899,9 @@ function DashboardInner({
       ...LIVE_TRANSIT_SWR,
       fallbackData: initialTransit?.busFleet ?? warmBusFleet,
       revalidateOnMount: true,
-      refreshInterval: 25_000,
+      refreshInterval: 18_000,
       focusThrottleInterval: 15_000,
-      dedupingInterval: 12_000,
+      dedupingInterval: 6_000,
       onSuccess: writeWarmBusFleet,
     },
   );
@@ -963,6 +963,26 @@ function DashboardInner({
     subwayMutateRef.current = subway.mutate;
     flightsMutateRef.current = flights.mutate;
   }, [busFleet.mutate, subway.mutate, flights.mutate]);
+  const lastFastRetryStampRef = useRef<string>("");
+  const effectiveFleetObsMs = effectiveBusFleet?.ok
+    ? typeof effectiveBusFleet.data.observedAt === "number" && Number.isFinite(effectiveBusFleet.data.observedAt)
+      ? effectiveBusFleet.data.observedAt
+      : Date.parse(effectiveBusFleet.data.updatedAt || "")
+    : NaN;
+  const effectiveFleetUpdatedAt = effectiveBusFleet?.ok ? effectiveBusFleet.data.updatedAt || "" : "";
+  useEffect(() => {
+    if (!busLayerActive || !effectiveFleetUpdatedAt || !Number.isFinite(effectiveFleetObsMs)) return;
+    if (Date.now() - effectiveFleetObsMs <= 45_000) return;
+    if (lastFastRetryStampRef.current === effectiveFleetUpdatedAt) return;
+    lastFastRetryStampRef.current = effectiveFleetUpdatedAt;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") {
+        void busMutateRef.current();
+      }
+    }, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [busLayerActive, effectiveFleetUpdatedAt, effectiveFleetObsMs]);
+
   useEffect(() => {
     let hiddenAt = 0;
     const onVisibility = () => {
