@@ -295,6 +295,7 @@ export function appendBus3D(
   b: Bus3DInput,
   zoomScale = 1,
   compact = false,
+  shadowVec?: { eastPerM: number; northPerM: number },
 ): void {
   const s = Math.max(1.0, Math.min(5.6, zoomScale));
   const L = (compact ? 15.5 : 16.5) * s;
@@ -312,13 +313,35 @@ export function appendBus3D(
     key: b.key,
   };
 
-  // 1) 노면 그림자
+  // 1) 태양 위치 기반 노면 그림자 (방위각·고도에 맞춰 차체 진행/측면 축으로 투영)
+  let shForward = -0.5 * s;
+  let shRight = 0.8 * s;
+  let shLen = L * 1.1;
+  let shWid = W * 1.22;
+  if (shadowVec) {
+    const mag = Math.hypot(shadowVec.eastPerM, shadowVec.northPerM);
+    if (mag >= 0.05) {
+      const busH = 5.5 * H;
+      const castLen = Math.min(12 * s, busH * mag);
+      const eastOff = (shadowVec.eastPerM / mag) * castLen;
+      const northOff = (shadowVec.northPerM / mag) * castLen;
+      const rad = (b.heading * Math.PI) / 180;
+      const sinH = Math.sin(rad);
+      const cosH = Math.cos(rad);
+      const projF = eastOff * sinH + northOff * cosH;
+      const projR = eastOff * cosH - northOff * sinH;
+      shForward = projF * 0.52;
+      shRight = projR * 0.52;
+      shLen = L * 1.04 + Math.abs(projF) * 0.6;
+      shWid = W * 1.1 + Math.abs(projR) * 0.6;
+    }
+  }
   batch.shadows.push({
     type: "Feature",
     properties: meta,
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 1.1, W * 1.22, -0.5 * s, 0.8 * s)],
+      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, shLen, shWid, shForward, shRight)],
     },
   });
 

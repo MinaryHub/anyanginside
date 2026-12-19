@@ -306,3 +306,83 @@ export function buildRoofColorExpr(mood: ResolvedMood): ExpressionSpecification 
   }
   return ["match", ["get", "c"], "c", "#c8e3f8", "a", "#ffffff", "s", "#e2f2ee", "#f7fafd"];
 }
+
+/** 2D 컨벡스 헐(Andrew's monotone chain) — 건물 풋프린트 + 높이 투영 지붕의 깔끔한 단일 그림자 폴리곤 생성 */
+function convexHull2D(pts: [number, number][]): [number, number][] {
+  const n = pts.length;
+  if (n <= 3) return pts;
+  const sorted = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const p = sorted[i];
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: [number, number][] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+/**
+ * 안양시 Overture 3D 건축물(14,000+동)의 실제 높이(`h`)와 태양/달 그림자 벡터(`eastPerM`, `northPerM`)로
+ * 물리적 투영 그림자 폴리곤 GeoJSON 을 생성한다.
+ * - 자기 교차·이중 알파 이음새 없는 단일 컨벡스 헐 폴리곤
+ * - 저고도 일출·일몰 시 과도한 그림자 연장은 `maxShadowLenM` 으로 자연스럽게 클램프
+ */
+export function buildSolarShadowsGeoJSON(
+  buildingsFC: GeoJSON.FeatureCollection,
+  eastPerM: number,
+  northPerM: number,
+  maxShadowLenM = 150,
+): GeoJSON.FeatureCollection {
+  const mag = Math.hypot(eastPerM, northPerM);
+  if (mag < 0.05) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const features: GeoJSON.Feature[] = [];
+  for (let i = 0; i < buildingsFC.features.length; i++) {
+    const f = buildingsFC.features[i];
+    if (f.geometry.type !== "Polygon") continue;
+    const h = Number((f.properties as { h?: number } | null)?.h ?? 0);
+    if (h < 3.5) continue;
+    const ring = f.geometry.coordinates[0];
+    if (!ring || ring.length < 4) continue;
+
+    const rawLen = h * mag;
+    const scale = rawLen > maxShadowLenM ? maxShadowLenM / rawLen : 1;
+    const dLng = (h * eastPerM * scale) / METERS_PER_LNG;
+    const dLat = (h * northPerM * scale) / METERS_PER_LAT;
+
+    const count = ring.length - 1;
+    const combined: [number, number][] = new Array(count * 2);
+    for (let j = 0; j < count; j++) {
+      const [lng, lat] = ring[j];
+      combined[j] = [lng, lat];
+      combined[j + count] = [lng + dLng, lat + dLat];
+    }
+    const hull = convexHull2D(combined);
+    if (hull.length < 3) continue;
+    hull.push(hull[0]);
+    features.push({
+      type: "Feature",
+      properties: { h },
+      geometry: {
+        type: "Polygon",
+        coordinates: [hull],
+      },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}

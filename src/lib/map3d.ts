@@ -316,9 +316,9 @@ export const MOOD_SPECS: Record<ResolvedMood, MoodSpec> = {
 };
 
 /** 실제 안양시 태양 고도각(일출·일몰 박명 포함) 기준으로 낮·노을·야경 자동 판정 */
-export function resolveLightingMood(mood: LightingMood): ResolvedMood {
+export function resolveLightingMood(mood: LightingMood, date: Date = new Date()): ResolvedMood {
   if (mood !== "auto") return mood;
-  const sun = getSunPosition(new Date());
+  const sun = getSunPosition(date);
   if (sun.altitudeDeg > 6.5) return "day";
   if (sun.altitudeDeg >= -4.5) return "sunset";
   return "night";

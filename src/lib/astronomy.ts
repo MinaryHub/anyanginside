@@ -8,8 +8,8 @@ import type { ResolvedMood } from "./map3d";
  */
 
 export const ANYANG_ASTRO = {
-  lat: 37.3448,
-  lng: 126.9683,
+  lat: 37.3943,
+  lng: 126.9568,
 } as const;
 
 const RAD = Math.PI / 180;
@@ -91,6 +91,12 @@ export interface CelestialScene {
   tallShadowTranslate: [number, number];
   shadowOpacity: number;
   tallShadowOpacity: number;
+  /** 실제 건물 높이 1m당 지면 투영 그림자 벡터 (동+/북+) */
+  shadowEastPerM: number;
+  shadowNorthPerM: number;
+  /** 물리적 투영 그림자 폴리곤 색상·불투명도 */
+  castShadowColor: string;
+  castShadowOpacity: number;
   /** `hillshade-illumination-direction` (정북 0° 시계방향 광원 방위각) */
   hillshadeDirection: number;
   /** 수동 모드 미리보기 보정 여부 및 라벨 */
@@ -425,6 +431,7 @@ export function resolveCelestialScene(
     const az = round1(effSun.azimuthDeg);
     const shRad = (((effSun.azimuthDeg + 180) % 360) * RAD);
     const cot = 1 / Math.tan(Math.max(8, effSun.altitudeDeg) * RAD);
+    const physCot = 1 / Math.tan(clamp(effSun.altitudeDeg, 10, 74) * RAD);
     const baseLen = clamp(2.2 + cot * 1.35, 2.4, 9.6);
     const lightColor =
       moodId === "sunset" || effSun.altitudeDeg < 10
@@ -450,6 +457,10 @@ export function resolveCelestialScene(
       ],
       shadowOpacity: moodId === "sunset" ? 0.24 : 0.2,
       tallShadowOpacity: moodId === "sunset" ? 0.16 : 0.13,
+      shadowEastPerM: round2(Math.sin(shRad) * physCot),
+      shadowNorthPerM: round2(Math.cos(shRad) * physCot),
+      castShadowColor: moodId === "sunset" || effSun.altitudeDeg < 14 ? "#1e1b4b" : "#1e293b",
+      castShadowOpacity: moodId === "sunset" ? 0.34 : 0.28,
       hillshadeDirection: az,
       isPreview,
       previewLabel,
@@ -464,6 +475,7 @@ export function resolveCelestialScene(
     const az = round1(effMoon.azimuthDeg);
     const shRad = (((effMoon.azimuthDeg + 180) % 360) * RAD);
     const cot = 1 / Math.tan(Math.max(14, effMoon.altitudeDeg) * RAD);
+    const physCot = 1 / Math.tan(clamp(effMoon.altitudeDeg, 14, 72) * RAD);
     const baseLen = clamp(1.8 + cot * 1.05, 2.0, 6.8);
 
     return {
@@ -484,6 +496,10 @@ export function resolveCelestialScene(
       ],
       shadowOpacity: Number((0.08 + 0.16 * illum).toFixed(3)),
       tallShadowOpacity: Number((0.05 + 0.1 * illum).toFixed(3)),
+      shadowEastPerM: round2(Math.sin(shRad) * physCot),
+      shadowNorthPerM: round2(Math.cos(shRad) * physCot),
+      castShadowColor: "#020617",
+      castShadowOpacity: Number((0.14 + 0.14 * illum).toFixed(3)),
       hillshadeDirection: az,
       isPreview,
       previewLabel,
@@ -505,8 +521,21 @@ export function resolveCelestialScene(
     tallShadowTranslate: [2.8, -2.8],
     shadowOpacity: 0.06,
     tallShadowOpacity: 0.03,
+    shadowEastPerM: 0,
+    shadowNorthPerM: 0,
+    castShadowColor: "#020617",
+    castShadowOpacity: 0,
     hillshadeDirection: 330,
     isPreview,
     previewLabel,
   };
+}
+
+/** 오늘 한국시간(KST) 기준 자정 이후 분(0~1440)을 UTC Date 객체로 변환한다 */
+export function kstMinutesToTodayDate(minutesFromMidnight: number, now: Date = new Date()): Date {
+  const kstOffsetMs = 9 * 3600_000;
+  const kstNow = new Date(now.getTime() + kstOffsetMs);
+  const kstMidnightUtcMs =
+    Date.UTC(kstNow.getUTCFullYear(), kstNow.getUTCMonth(), kstNow.getUTCDate()) - kstOffsetMs;
+  return new Date(kstMidnightUtcMs + minutesFromMidnight * 60_000);
 }

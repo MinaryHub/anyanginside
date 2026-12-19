@@ -106,10 +106,11 @@ import {
   BUILDING_CAT_LABEL,
   buildArchitecturalColorExpr,
   buildRoofColorExpr,
+  buildSolarShadowsGeoJSON,
   loadAnyangBuildings3D,
   type BuildingCatCode,
 } from "@/lib/buildings3d";
-import { resolveCelestialScene } from "@/lib/astronomy";
+import { kstMinutesToTodayDate, resolveCelestialScene } from "@/lib/astronomy";
 import {
   buildTrafficSpeedGrid,
   computeCalibratedBusPos,
@@ -877,6 +878,7 @@ export interface Map3DProps {
   dong3dMetric: Dong3DMetric;
   quality: QualityTier;
   lightingMood: LightingMood;
+  sunTimeMinutes?: number | null;
   airGrade: AirGrade | null;
   weatherPrecip: string | null;
   weatherNow?: WeatherNow | null;
@@ -1071,6 +1073,7 @@ export default function Map3D(props: Map3DProps) {
     dong3dMetric,
     quality,
     lightingMood,
+    sunTimeMinutes = null,
     airGrade,
     weatherPrecip,
     weatherNow,
@@ -1089,6 +1092,12 @@ export default function Map3D(props: Map3DProps) {
   const mapRef = useRef<MlMap | null>(null);
   /** 배경 지도를 마지막으로 어느 모드 색으로 칠했는지 — 같은 모드면 다시 칠하지 않는다 */
   const appliedBaseMoodRef = useRef<ResolvedMood | null>(null);
+  const decodedBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const lastShadowKeyRef = useRef<string>("");
+  const celestialShadowRef = useRef<{ eastPerM: number; northPerM: number }>({
+    eastPerM: 0,
+    northPerM: 0,
+  });
   const [mapInstance, setMapInstance] = useState<MlMap | null>(null);
   const readyRef = useRef(false);
   const ownViewRef = useRef<{ lat: number; lng: number; level: number } | null>(null);
@@ -1484,11 +1493,18 @@ export default function Map3D(props: Map3DProps) {
           }
 
           // 실시간 해·달 방향광으로 첫 프레임부터 3D 건물 벽면·지붕 명암 동기화
-          const initMoodId = resolveLightingMood(latestRef.current.lightingMood);
+          const initSunMins = latestRef.current.sunTimeMinutes ?? null;
+          const initSunDate = initSunMins != null ? kstMinutesToTodayDate(initSunMins) : new Date();
+          const initMoodId = resolveLightingMood(latestRef.current.lightingMood, initSunDate);
           const initCelestial = resolveCelestialScene(
             initMoodId,
-            latestRef.current.lightingMood === "auto",
+            latestRef.current.lightingMood === "auto" && initSunMins == null,
+            initSunDate,
           );
+          celestialShadowRef.current = {
+            eastPerM: initCelestial.shadowEastPerM,
+            northPerM: initCelestial.shadowNorthPerM,
+          };
           map.setLight({
             anchor: "map",
             color: initCelestial.lightColor,
@@ -1498,6 +1514,12 @@ export default function Map3D(props: Map3DProps) {
 
           // ── 공용 GeoJSON 소스 등록 ──
           map.addSource("anyang-overture-buildings-src", {
+            type: "geojson",
+            data: emptyFC(),
+            maxzoom: 16,
+            tolerance: 0.45,
+          });
+          map.addSource("anyang-solar-shadows-src", {
             type: "geojson",
             data: emptyFC(),
             maxzoom: 16,
@@ -1758,37 +1780,31 @@ export default function Map3D(props: Map3DProps) {
             beforeBuildings,
           );
 
-          // ── 안양시 전역 Overture 3D 건축물 바닥 그림자·풋프린트·윤곽선 (3D 건물 아래 지형 패스) ──
+          // ── 안양시 전역 Overture 3D 건축물 태양 위치 투영 그림자·풋프린트·윤곽선 ──
           const initBldVis = latestRef.current.activeLayers.buildings ? "visible" : "none";
           map.addLayer(
             {
-              id: "anyang-overture-tall-shadow",
+              id: "anyang-solar-shadows",
               type: "fill",
-              source: "anyang-overture-buildings-src",
-              minzoom: 12.2,
-              filter: [">=", ["coalesce", ["get", "h"], 0], 24],
-              layout: { visibility: initBldVis },
-              paint: {
-                "fill-color": "#0f172a",
-                "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.2, 0, 13.6, 0.13],
-                "fill-translate": [6.8, -6.0],
-                "fill-translate-anchor": "map",
+              source: "anyang-solar-shadows-src",
+              minzoom: 11.6,
+              layout: {
+                visibility:
+                  initBldVis === "visible" && initCelestial.castShadowOpacity > 0.01
+                    ? "visible"
+                    : "none",
               },
-            },
-            beforeBuildings,
-          );
-          map.addLayer(
-            {
-              id: "anyang-overture-shadow",
-              type: "fill",
-              source: "anyang-overture-buildings-src",
-              minzoom: 12.0,
-              layout: { visibility: initBldVis },
               paint: {
-                "fill-color": "#0f172a",
-                "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.0, 0, 13.4, 0.16],
-                "fill-translate": [3.4, 3.0],
-                "fill-translate-anchor": "map",
+                "fill-color": initCelestial.castShadowColor,
+                "fill-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  11.6,
+                  0,
+                  12.6,
+                  initCelestial.castShadowOpacity,
+                ],
               },
             },
             beforeBuildings,
@@ -1928,8 +1944,30 @@ export default function Map3D(props: Map3DProps) {
             }
             const bSrc = map.getSource("anyang-overture-buildings-src") as GeoJSONSource | undefined;
             const rSrc = map.getSource("anyang-overture-roofs-src") as GeoJSONSource | undefined;
+            const shSrc = map.getSource("anyang-solar-shadows-src") as GeoJSONSource | undefined;
+            decodedBuildingsRef.current = decoded.buildings;
             bSrc?.setData(decoded.buildings);
             rSrc?.setData(decoded.roofs);
+            const curSunMins = latestRef.current.sunTimeMinutes ?? null;
+            const curSunDate = curSunMins != null ? kstMinutesToTodayDate(curSunMins) : new Date();
+            const curMood = resolveLightingMood(latestRef.current.lightingMood, curSunDate);
+            const curCel = resolveCelestialScene(
+              curMood,
+              latestRef.current.lightingMood === "auto" && curSunMins == null,
+              curSunDate,
+            );
+            celestialShadowRef.current = {
+              eastPerM: curCel.shadowEastPerM,
+              northPerM: curCel.shadowNorthPerM,
+            };
+            lastShadowKeyRef.current = `${curCel.shadowEastPerM}:${curCel.shadowNorthPerM}`;
+            shSrc?.setData(
+              buildSolarShadowsGeoJSON(
+                decoded.buildings,
+                curCel.shadowEastPerM,
+                curCel.shadowNorthPerM,
+              ),
+            );
             // 야경 — 멀리서도 보이는 건물 불빛 점
             setNightBuildingLights(map, decoded.buildings);
 
@@ -4153,9 +4191,19 @@ export default function Map3D(props: Map3DProps) {
     if (!map || !readyRef.current) return;
     const p = latestRef.current;
     const spec = resolveQuality(p.quality);
-    const resolvedMoodId = resolveLightingMood(p.lightingMood);
+    const sunMins = p.sunTimeMinutes ?? null;
+    const sunDate = sunMins != null ? kstMinutesToTodayDate(sunMins) : new Date();
+    const resolvedMoodId = resolveLightingMood(p.lightingMood, sunDate);
     const moodSpec = MOOD_SPECS[resolvedMoodId];
-    const celestial = resolveCelestialScene(resolvedMoodId, p.lightingMood === "auto");
+    const celestial = resolveCelestialScene(
+      resolvedMoodId,
+      p.lightingMood === "auto" && sunMins == null,
+      sunDate,
+    );
+    celestialShadowRef.current = {
+      eastPerM: celestial.shadowEastPerM,
+      northPerM: celestial.shadowNorthPerM,
+    };
 
     // 1) PixelRatio 동적 조정 (성능 최적화)
     const targetPr = Math.min(window.devicePixelRatio || 1, spec.maxPixelRatio);
@@ -4355,43 +4403,33 @@ export default function Map3D(props: Map3DProps) {
         buildRoofColorExpr(moodSpec.id),
       );
     }
-    if (map.getLayer("anyang-overture-shadow")) {
-      map.setLayoutProperty(
-        "anyang-overture-shadow",
-        "visibility",
-        p.activeLayers.buildings ? "visible" : "none",
-      );
-      map.setPaintProperty("anyang-overture-shadow", "fill-translate", celestial.shadowTranslate);
-      map.setPaintProperty("anyang-overture-shadow", "fill-opacity", [
+    if (map.getLayer("anyang-solar-shadows")) {
+      const shVis =
+        p.activeLayers.buildings && celestial.castShadowOpacity > 0.01 ? "visible" : "none";
+      map.setLayoutProperty("anyang-solar-shadows", "visibility", shVis);
+      map.setPaintProperty("anyang-solar-shadows", "fill-color", celestial.castShadowColor);
+      map.setPaintProperty("anyang-solar-shadows", "fill-opacity", [
         "interpolate",
         ["linear"],
         ["zoom"],
-        12.0,
+        11.6,
         0,
-        13.4,
-        celestial.shadowOpacity,
+        12.6,
+        celestial.castShadowOpacity,
       ]);
-    }
-    if (map.getLayer("anyang-overture-tall-shadow")) {
-      map.setLayoutProperty(
-        "anyang-overture-tall-shadow",
-        "visibility",
-        p.activeLayers.buildings && spec.id !== "low" ? "visible" : "none",
-      );
-      map.setPaintProperty(
-        "anyang-overture-tall-shadow",
-        "fill-translate",
-        celestial.tallShadowTranslate,
-      );
-      map.setPaintProperty("anyang-overture-tall-shadow", "fill-opacity", [
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        12.2,
-        0,
-        13.6,
-        celestial.tallShadowOpacity,
-      ]);
+      const shadowKey = `${celestial.shadowEastPerM}:${celestial.shadowNorthPerM}`;
+      if (decodedBuildingsRef.current && lastShadowKeyRef.current !== shadowKey) {
+        lastShadowKeyRef.current = shadowKey;
+        const shSrc = map.getSource("anyang-solar-shadows-src") as GeoJSONSource | undefined;
+        shSrc?.setData(
+          buildSolarShadowsGeoJSON(
+            decodedBuildingsRef.current,
+            celestial.shadowEastPerM,
+            celestial.shadowNorthPerM,
+          ),
+        );
+      }
+      renderVehiclesRef.current?.();
     }
     if (map.getLayer("anyang-overture-footprint")) {
       map.setLayoutProperty(
@@ -5460,6 +5498,7 @@ export default function Map3D(props: Map3DProps) {
             },
             busZoomScale,
             compactFleet,
+            celestialShadowRef.current,
           );
         }
 
@@ -5661,6 +5700,7 @@ export default function Map3D(props: Map3DProps) {
     mapReady,
     quality,
     lightingMood,
+    sunTimeMinutes,
     activeLayers.buildings,
     activeLayers.terrain,
     airGrade,
@@ -5670,12 +5710,12 @@ export default function Map3D(props: Map3DProps) {
 
   // 보는 내내 태양·달 위치와 일출·일몰 조명이 실시간 경과에 따라 움직이도록 60초마다 재동기화
   useEffect(() => {
-    if (!mapReady) return;
+    if (!mapReady || sunTimeMinutes != null) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) applyQualityAndEnv();
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [mapReady]);
+  }, [mapReady, sunTimeMinutes]);
 
   // 디지털 트윈: 간선도로와 (켜져 있으면) 소통선 위로 빛줄기를 흘린다. 트윈일 때만 돈다
   useEffect(() => {
@@ -6132,11 +6172,14 @@ export default function Map3D(props: Map3DProps) {
         map={mapInstance}
         enabled={activeLayers.weatherFx}
         weather={weatherNow ?? null}
-        resolvedMood={
+        resolvedMood={(() => {
+          const d = sunTimeMinutes != null ? kstMinutesToTodayDate(sunTimeMinutes) : new Date();
+          const m = resolveLightingMood(lightingMood, d);
           // 날씨 연출은 트윈을 밤과 같이 그린다
-          resolveLightingMood(lightingMood) === "twin" ? "night" : resolveLightingMood(lightingMood)
-        }
+          return m === "twin" ? "night" : m;
+        })()}
         lightingMood={lightingMood}
+        sunTimeMinutes={sunTimeMinutes}
         sheetOpen={sheetOpen}
       />
       {hoverTip && (

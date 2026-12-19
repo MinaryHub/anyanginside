@@ -423,6 +423,7 @@ function DashboardInner({
   const [dong3dMetric, setDong3dMetric] = useState<Dong3DMetric>("population");
   const [quality3d, setQuality3d] = useState<QualityTier>("auto");
   const [lightingMood, setLightingMood] = useState<LightingMood>("auto");
+  const [sunTimeMinutes, setSunTimeMinutes] = useState<number | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget3D | null>(null);
   const [cameraPreset, setCameraPreset] = useState<{ preset: CameraPreset; seq: number } | null>(
     null,
@@ -2192,6 +2193,7 @@ function DashboardInner({
             dong3dMetric={dong3dMetric}
             quality={quality3d}
             lightingMood={lightingMood}
+            sunTimeMinutes={sunTimeMinutes}
             airGrade={airGrade}
             weatherPrecip={weather.data?.ok ? (weather.data.data.now?.precipitation ?? null) : null}
             weatherNow={weather.data?.ok ? (weather.data.data.now ?? null) : null}
@@ -2522,6 +2524,8 @@ function DashboardInner({
         onToggleLayer={toggleLayer3d}
         mood={lightingMood}
         onChangeMood={setLightingMood}
+        sunTimeMinutes={sunTimeMinutes}
+        onChangeSunTimeMinutes={setSunTimeMinutes}
         quality={quality3d}
         onChangeQuality={setQuality3d}
         mapEngine={mapEngine}

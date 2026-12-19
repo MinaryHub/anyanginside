@@ -5,6 +5,7 @@ import type { Map as MlMap } from "maplibre-gl";
 import { ANYANG_BBOX, ANYANG_BOUNDARY } from "@/lib/anyang-boundary";
 import {
   azimuthToCardinal8Ko,
+  kstMinutesToTodayDate,
   resolveCelestialScene,
   type CelestialScene,
   type MoonIllumination,
@@ -456,6 +457,7 @@ export default function AnyangWeatherOverlay({
   weather,
   resolvedMood,
   lightingMood = "auto",
+  sunTimeMinutes = null,
   sheetOpen = false,
 }: {
   map: MlMap | null;
@@ -463,13 +465,14 @@ export default function AnyangWeatherOverlay({
   weather: WeatherNow | null;
   resolvedMood: ResolvedMood;
   lightingMood?: LightingMood;
+  sunTimeMinutes?: number | null;
   sheetOpen?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ enabled, weather, resolvedMood, lightingMood, sheetOpen });
+  const stateRef = useRef({ enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen });
   useEffect(() => {
-    stateRef.current = { enabled, weather, resolvedMood, lightingMood, sheetOpen };
-  }, [enabled, weather, resolvedMood, lightingMood, sheetOpen]);
+    stateRef.current = { enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen };
+  }, [enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -492,12 +495,15 @@ export default function AnyangWeatherOverlay({
     let lastTs = performance.now();
     let elapsedTotal = 0;
 
-    let celestialKey = `${stateRef.current.resolvedMood}:${stateRef.current.lightingMood}`;
+    const resolveSunDate = (mins: number | null, fallbackMs: number) =>
+      mins != null ? kstMinutesToTodayDate(mins) : new Date(fallbackMs);
+
+    let celestialKey = `${stateRef.current.resolvedMood}:${stateRef.current.lightingMood}:${stateRef.current.sunTimeMinutes ?? "live"}`;
     let celestialLastMs = Date.now();
     let celestial: CelestialScene = resolveCelestialScene(
       stateRef.current.resolvedMood,
-      stateRef.current.lightingMood === "auto",
-      new Date(celestialLastMs),
+      stateRef.current.lightingMood === "auto" && stateRef.current.sunTimeMinutes == null,
+      resolveSunDate(stateRef.current.sunTimeMinutes, celestialLastMs),
     );
 
     const reducedMotion =
@@ -544,15 +550,20 @@ export default function AnyangWeatherOverlay({
         weather: curWeather,
         resolvedMood: mood,
         lightingMood: lMood,
+        sunTimeMinutes: curSunMins,
         sheetOpen: curSheetOpen,
       } = stateRef.current;
 
-      const curCelestialKey = `${mood}:${lMood}`;
+      const curCelestialKey = `${mood}:${lMood}:${curSunMins ?? "live"}`;
       const wallNow = Date.now();
       if (curCelestialKey !== celestialKey || wallNow - celestialLastMs >= 30_000) {
         celestialKey = curCelestialKey;
         celestialLastMs = wallNow;
-        celestial = resolveCelestialScene(mood, lMood === "auto", new Date(wallNow));
+        celestial = resolveCelestialScene(
+          mood,
+          lMood === "auto" && curSunMins == null,
+          resolveSunDate(curSunMins, wallNow),
+        );
       }
 
       const kind = classifyWeather(curWeather);

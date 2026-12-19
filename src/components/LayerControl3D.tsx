@@ -2,6 +2,11 @@
 
 import Icon, { LAYER_ICON } from "@/components/Icon";
 import {
+  azimuthToCardinal8Ko,
+  getSunPosition,
+  kstMinutesToTodayDate,
+} from "@/lib/astronomy";
+import {
   MOOD_SPECS,
   PUBLIC_LAYERS,
   resolveLightingMood,
@@ -37,13 +42,33 @@ const MOOD_OPTIONS: { id: LightingMood; label: string }[] = [
   { id: "twin", label: "트윈" },
 ];
 
+const SUN_PRESETS: { label: string; minutes: number | null }[] = [
+  { label: "아침", minutes: 510 },
+  { label: "정오", minutes: 750 },
+  { label: "오후", minutes: 960 },
+  { label: "실시간", minutes: null },
+];
+
+function formatMinutesHm(mins: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.round(mins)));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const mm = String(clamped % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function currentKstMinutes(): number {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 3600_000);
+  return kst.getUTCHours() * 60 + kst.getUTCMinutes();
+}
+
 const EXTRA_LAYER_IDS: PublicLayerId[] = ["buildings", "terrain", "weatherFx", "dong3d", "factories"];
 
 /**
  * 지도 표시 설정 팝오버.
  *
  * 검색 메뉴와 중복되던 '명소 시점 바로가기'를 제거하고,
- * 3D/2D 전환 · 3D 표현 레이어 · 조명 · 화질 등 순수 지도 설정만 간결하게 모았다.
+ * 3D/2D 전환 · 3D 표현 레이어 · 조명 · 태양 시간(그림자) · 화질 등 순수 지도 설정만 간결하게 모았다.
  */
 export default function LayerControl3D({
   open,
@@ -52,6 +77,8 @@ export default function LayerControl3D({
   onToggleLayer,
   mood,
   onChangeMood,
+  sunTimeMinutes = null,
+  onChangeSunTimeMinutes,
   quality,
   onChangeQuality,
   mapEngine,
@@ -63,6 +90,8 @@ export default function LayerControl3D({
   onToggleLayer?: (id: PublicLayerId) => void;
   mood: LightingMood;
   onChangeMood: (m: LightingMood) => void;
+  sunTimeMinutes?: number | null;
+  onChangeSunTimeMinutes?: (minutes: number | null) => void;
   quality: QualityTier;
   onChangeQuality: (q: QualityTier) => void;
   mapEngine: MapEngineMode;
@@ -70,8 +99,12 @@ export default function LayerControl3D({
 }) {
   if (!open) return null;
 
+  const sunDate = sunTimeMinutes != null ? kstMinutesToTodayDate(sunTimeMinutes) : new Date();
+  const activeSun = getSunPosition(sunDate);
+  const sliderVal = Math.max(330, Math.min(1200, sunTimeMinutes ?? currentKstMinutes()));
+  const sunSummary = `${sunTimeMinutes != null ? formatMinutesHm(sunTimeMinutes) : "실시간"} · ${azimuthToCardinal8Ko(activeSun.azimuthDeg)} ${Math.round(activeSun.azimuthDeg)}° · ${Math.round(activeSun.altitudeDeg)}°`;
   const resolvedQuality = resolveQuality(quality);
-  const resolvedMood = resolveLightingMood(mood);
+  const resolvedMood = resolveLightingMood(mood, sunDate);
   const extraLayers = EXTRA_LAYER_IDS.map((id) => PUBLIC_LAYERS.find((l) => l.id === id)!).filter(
     Boolean,
   );
@@ -186,6 +219,54 @@ export default function LayerControl3D({
                 })}
               </div>
             </div>
+
+            {onChangeSunTimeMinutes && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-faint)]">
+                    태양 시간 · 그림자
+                  </span>
+                  <span className="tnum truncate text-[10.5px] font-semibold text-[var(--text-muted)]">
+                    {sunSummary}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={330}
+                  max={1200}
+                  step={10}
+                  value={sliderVal}
+                  aria-label="태양 시간 조절"
+                  onChange={(e) => onChangeSunTimeMinutes(Number(e.target.value))}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--surface-2)] accent-[#0284c7]"
+                />
+                <div className="mt-1.5 flex justify-between text-[9.5px] font-semibold text-[var(--text-faint)]">
+                  <span>05:30</span>
+                  <span>12:30</span>
+                  <span>20:00</span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-[var(--radius)] bg-[var(--surface-2)] p-1">
+                  {SUN_PRESETS.map((preset) => {
+                    const active = sunTimeMinutes === preset.minutes;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeSunTimeMinutes(preset.minutes)}
+                        className={`press rounded-lg py-1.5 text-[11px] font-bold transition ${
+                          active
+                            ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div>
               <div className="mb-1.5 flex items-center justify-between">
