@@ -296,10 +296,10 @@ export function appendBus3D(
   zoomScale = 1,
   compact = false,
 ): void {
-  const s = Math.max(0.85, Math.min(3.4, zoomScale));
-  const L = (compact ? 13.8 : 15.8) * s;
-  const W = (compact ? 4.6 : 5.2) * s;
-  const H = 1.15 * s;
+  const s = Math.max(1.0, Math.min(5.6, zoomScale));
+  const L = (compact ? 15.5 : 16.5) * s;
+  const W = (compact ? 5.8 : 6.2) * s;
+  const H = 1.35 * s;
   const bodyColor = busBodyColor(b.routeName, b.crowded, b.category);
   const headingRounded = Math.round(((b.heading % 360) + 360) % 360);
 
@@ -318,77 +318,93 @@ export function appendBus3D(
     properties: meta,
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 1.08, W * 1.18, -0.5 * s, 0.7 * s)],
+      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 1.1, W * 1.22, -0.5 * s, 0.8 * s)],
     },
   });
 
-  // 2) 하부 휠베이스/범퍼 스커트 (근접 줌 또는 추적 모드)
-  if (!compact) {
-    batch.extrusions.push({
-      type: "Feature",
-      properties: { ...meta, color: "#1e293b", base: 0.2, height: 1.4 * H },
-      geometry: {
-        type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.96, W * 0.94)],
-      },
-    });
-  }
+  // 2) 하부 휠베이스/범퍼 스커트 (원거리·근접 공통으로 실차 접지감 강조)
+  batch.extrusions.push({
+    type: "Feature",
+    properties: { ...meta, color: "#0f172a", base: 0.15, height: 1.45 * H },
+    geometry: {
+      type: "Polygon",
+      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.96, W * 0.95)],
+    },
+  });
 
   // 3) 메인 3D 버스 차체
   batch.extrusions.push({
     type: "Feature",
-    properties: { ...meta, color: bodyColor, base: compact ? 0.5 * H : 1.1 * H, height: 4.9 * H },
+    properties: { ...meta, color: bodyColor, base: 1.15 * H, height: 5.05 * H },
     geometry: {
       type: "Polygon",
       coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L, W)],
     },
   });
 
-  // 4) 파노라마 측면·전면 유리창 밴드 (근접 시 실제 버스 창문 실루엣 강조)
+  // 4) 파노라마 측면·전면 유리창 밴드 + 헤드라이트 / 테일램프
   if (!compact) {
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#132238", base: 2.5 * H, height: 4.35 * H },
+      properties: { ...meta, color: "#0f172a", base: 2.55 * H, height: 4.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.88, W * 1.03, L * 0.03, 0)],
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.9, W * 1.05, L * 0.04, 0)],
       },
     });
     // 전면 LED 헤드라이트 바
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#fef08a", base: 1.35 * H, height: 2.1 * H },
+      properties: { ...meta, color: "#fef08a", base: 1.4 * H, height: 2.25 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.07, W * 0.9, L * 0.49, 0)],
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.08, W * 0.92, L * 0.49, 0)],
       },
     });
     // 후면 테일램프 바
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#ef4444", base: 1.45 * H, height: 2.15 * H },
+      properties: { ...meta, color: "#ef4444", base: 1.45 * H, height: 2.2 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.06, W * 0.88, -L * 0.49, 0)],
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.07, W * 0.9, -L * 0.49, 0)],
       },
     });
   } else {
-    // 원거리 모드: 전면 유리창으로 주행 방향 명확화
+    // 원거리 모드: 랩어라운드 상단 유리창 밴드 + 전면 헤드라이트 포인트
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#0f172a", base: 2.1 * H, height: 4.75 * H },
+      properties: { ...meta, color: "#0f172a", base: 2.55 * H, height: 4.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.16, W * 1.04, L * 0.44, 0)],
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.86, W * 1.04, L * 0.05, 0)],
+      },
+    });
+    batch.extrusions.push({
+      type: "Feature",
+      properties: { ...meta, color: "#fef08a", base: 1.45 * H, height: 2.2 * H },
+      geometry: {
+        type: "Polygon",
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.08, W * 0.88, L * 0.49, 0)],
       },
     });
   }
 
-  // 5) 지붕 에어컨·전기배터리 포드 (저상·전기버스는 이중 루프 포드로 구분)
+  // 5) 밝은 화이트 루프 데크 (45° 항공 시점에서 도로 위 버스 윤곽을 또렷하게 부각)
+  batch.extrusions.push({
+    type: "Feature",
+    properties: { ...meta, color: "#ffffff", base: 5.05 * H, height: 5.5 * H },
+    geometry: {
+      type: "Polygon",
+      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.94, W * 0.92)],
+    },
+  });
+
+  // 6) 지붕 에어컨·전기배터리 포드 (저상·전기버스는 이중 루프 포드로 구분)
   if (!compact && b.lowPlate) {
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#f8fafc", base: 4.9 * H, height: 5.95 * H },
+      properties: { ...meta, color: "#f8fafc", base: 5.5 * H, height: 6.45 * H },
       geometry: {
         type: "Polygon",
         coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.34, W * 0.68, L * 0.16, 0)],
@@ -396,7 +412,7 @@ export function appendBus3D(
     });
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#e2e8f0", base: 4.9 * H, height: 5.85 * H },
+      properties: { ...meta, color: "#e2e8f0", base: 5.5 * H, height: 6.35 * H },
       geometry: {
         type: "Polygon",
         coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.28, W * 0.64, -L * 0.24, 0)],
@@ -405,18 +421,18 @@ export function appendBus3D(
   } else {
     batch.extrusions.push({
       type: "Feature",
-      properties: { ...meta, color: "#f8fafc", base: 4.9 * H, height: 6.0 * H },
+      properties: { ...meta, color: "#e2e8f0", base: 5.5 * H, height: 6.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.5, W * 0.66, -L * 0.04, 0)],
+        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.52, W * 0.66, -L * 0.04, 0)],
       },
     });
   }
 
-  // 6) 전면 진행 방향 미니 화살촉 (버스 전면에 은은하게 얹히는 저고도 심플 포인터)
+  // 7) 전면 진행 방향 미니 화살촉 (버스 전면에 은은하게 얹히는 저고도 심플 포인터)
   batch.extrusions.push({
     type: "Feature",
-    properties: { ...meta, color: bodyColor, base: 0.25 * H, height: 1.05 * H },
+    properties: { ...meta, color: bodyColor, base: 0.2 * H, height: 0.95 * H },
     geometry: {
       type: "Polygon",
       coordinates: [

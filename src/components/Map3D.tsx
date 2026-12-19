@@ -2544,7 +2544,7 @@ export default function Map3D(props: Map3DProps) {
               source: "vehicles-shadow-src",
               paint: {
                 "fill-color": "#0f172a",
-                "fill-opacity": 0.34,
+                "fill-opacity": 0.42,
               },
             },
             beforeBuildings,
@@ -3273,7 +3273,7 @@ export default function Map3D(props: Map3DProps) {
             },
           });
 
-          // ── 실시간 3D 입체 버스 · 6량 편성 1호선 전동차 ──
+          // ── 실시간 3D 입체 버스 · 8량 편성 1호선 전동차 ──
           map.addLayer({
             id: "vehicles-3d",
             type: "fill-extrusion",
@@ -3283,22 +3283,22 @@ export default function Map3D(props: Map3DProps) {
               "fill-extrusion-base": ["get", "base"],
               "fill-extrusion-height": ["get", "height"],
               "fill-extrusion-vertical-gradient": true,
-              "fill-extrusion-opacity": 0.98,
+              "fill-extrusion-opacity": 1.0,
             },
           });
-          // 줌아웃하면 3D 버스는 몇 픽셀로 줄어 보이지 않는다 — 그 구간은 색 점으로 대신 보인다
+          // 초원거리(z < 11.8)에서만 색 점으로 보조 표시하고, 도시·동네 줌(z >= 11.8)에서는 3D 버스 모델링을 가리지 않는다
           map.addLayer({
             id: "vehicles-dots",
             type: "circle",
             source: "vehicles-labels-src",
-            maxzoom: 15.2,
+            maxzoom: 11.8,
             paint: {
               "circle-color": ["coalesce", ["get", "bg"], "#1c7ed6"],
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.5, 4.8, 14, 5.6],
-              "circle-stroke-width": 2,
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 3.2, 11.6, 4.0],
+              "circle-stroke-width": 1.5,
               "circle-stroke-color": "#ffffff",
-              "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15.2, 0],
-              "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15.2, 0],
+              "circle-opacity": ["interpolate", ["linear"], ["zoom"], 11.2, 0.9, 11.8, 0],
+              "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 11.2, 0.9, 11.8, 0],
             },
           });
           map.addLayer({
@@ -3309,7 +3309,7 @@ export default function Map3D(props: Map3DProps) {
               "text-field": ["get", "label"],
               "text-font": ["Noto Sans Regular"],
               "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 14.5, 11.5],
-              "text-offset": [0, -1.6],
+              "text-offset": [0, -2.0],
               "text-anchor": "bottom",
               "text-padding": 2,
               "text-allow-overlap": false,
@@ -4080,6 +4080,14 @@ export default function Map3D(props: Map3DProps) {
             if (solvingCameraRef.current) return;
             reportBounds();
             reportPose();
+          });
+          let lastZoomRenderMs = 0;
+          map.on("zoom", () => {
+            if (solvingCameraRef.current) return;
+            const now = performance.now();
+            if (now - lastZoomRenderMs < 120) return;
+            lastZoomRenderMs = now;
+            renderVehiclesRef.current?.();
           });
           map.on("zoomend", () => {
             if (solvingCameraRef.current) return;
@@ -5333,8 +5341,9 @@ export default function Map3D(props: Map3DProps) {
 
       if (cur.activeLayers.transit) {
         const z = m.getZoom();
-        const zoomScale = Math.max(0.95, Math.min(3.6, Math.pow(2, 15.6 - z) * 0.95));
-        const compactFleet = marks.size > 35 && z < 15.2;
+        const busZoomScale = Math.max(1.15, Math.min(5.6, Math.pow(2, 15.8 - z) * 1.05));
+        const trainZoomScale = Math.max(0.95, Math.min(3.4, Math.pow(2, 15.6 - z) * 0.95));
+        const compactFleet = marks.size > 60 && z < 13.8;
         const trafficGrid = trafficGridRef.current;
         const toEvict: string[] = [];
 
@@ -5449,7 +5458,7 @@ export default function Map3D(props: Map3DProps) {
               lowPlate: item.lowPlate,
               nodeName: item.nodeName,
             },
-            zoomScale,
+            busZoomScale,
             compactFleet,
           );
         }
@@ -5458,7 +5467,7 @@ export default function Map3D(props: Map3DProps) {
 
         if (!subwaySyncRef.current) subwaySyncRef.current = new SubwayTrackSync();
         const subNowMs = Date.now();
-        appendSubwayTrains3D(batch, cur.subway, subNowMs, zoomScale, subwaySyncRef.current);
+        appendSubwayTrains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySyncRef.current);
 
         // 안양역 1호선 배지 도착시간을 3D 열차 실제 선로 위치와 2초 주기로 실시간 동기화
         if (subwayEtaSpanRef.current && subNowMs - lastSubwayBadgeMsRef.current >= 2_000) {
