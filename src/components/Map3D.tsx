@@ -2861,13 +2861,13 @@ export default function Map3D(props: Map3DProps) {
             id: "bus-routes-labels",
             type: "symbol",
             source: "bus-routes-src",
-            minzoom: 12.2,
+            minzoom: 13.2,
             layout: {
               visibility: initTransitVis,
               "symbol-placement": "line",
-              "symbol-spacing": 280,
+              "symbol-spacing": 340,
               "text-field": ["concat", ["get", "routeName"], "번"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 12.2, 10, 15, 11.5],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 13.2, 10, 15.5, 11.5],
               "text-font": ["Noto Sans Regular"],
               "text-max-angle": 35,
             },
@@ -5056,8 +5056,9 @@ export default function Map3D(props: Map3DProps) {
     // 대중교통 레이어 활성 시 안양 관내 실측 버스 노선망을 카테고리별 색상으로 표시하고,
     // 특정 노선 추적 중에는 배경 노선 투명도를 낮춰 추적 노선이 또렷하게 부각되도록 한다.
     if (p.activeLayers.transit) {
-      const bgOpacity = p.trackedRoutePath?.length ? 0.18 : 0.86;
-      const casingOpacity = p.trackedRoutePath?.length ? 0.22 : 0.88;
+      const hasLiveBuses = p.busPositions.some((r) => r.positions.length > 0);
+      const bgOpacity = p.trackedRoutePath?.length ? 0.16 : hasLiveBuses ? 0.46 : 0.78;
+      const casingOpacity = p.trackedRoutePath?.length ? 0.2 : hasLiveBuses ? 0.56 : 0.82;
       const routeFeatures: GeoJSON.Feature[] = [];
       for (const [routeId, segs] of Object.entries(p.busPaths)) {
         if (!segs || segs.length === 0) continue;

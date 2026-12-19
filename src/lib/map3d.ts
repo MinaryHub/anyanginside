@@ -536,7 +536,7 @@ export const PUBLIC_LAYERS: PublicLayerMeta[] = [
     emoji: "🚌",
     color: "#0284c7",
     source: "OSM·Overture·GBIS",
-    desc: "1·4호선 실측 선로 · 버스 노선 28개 · 정류소 623곳",
+    desc: "1·4호선 실측 선로 · 실시간 버스 노선 104개 · 정류소 717곳",
   },
   {
     id: "vision",
