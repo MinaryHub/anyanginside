@@ -23,8 +23,8 @@ export interface UrlState {
 
 export const DEFAULT_STATE: UrlState = {
   mode: null,
-  lat: 37.358,
-  lng: 126.988,
+  lat: 37.396,
+  lng: 126.938,
   level: 9,
   dong: null,
   only: null,

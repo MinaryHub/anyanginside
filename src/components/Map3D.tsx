@@ -920,38 +920,38 @@ export interface Map3DProps {
 
 type CameraPad = { top: number; right: number; bottom: number; left: number };
 
-/** 뉴스 패널·상단 검색/필터 바를 제외한 가시 영역에 안양시 경계가 꽉 차도록 여백을 최소화한다 */
+/** 뉴스 패널·상단 검색/필터 바·우측 컨트롤을 제외한 가시 영역에 안양시 전체가 온전히 들어오도록 여백을 확보한다 */
 function cityFillPadding(sheetOpen: boolean): CameraPad {
   if (typeof window === "undefined") {
-    return { top: 40, left: sheetOpen ? 368 : 16, right: 24, bottom: 14 };
+    return { top: 108, left: sheetOpen ? 380 : 24, right: 64, bottom: 28 };
   }
   if (window.innerWidth >= 1280) {
     return {
-      top: 38,
-      left: sheetOpen ? 368 : 16,
-      right: 24,
-      bottom: 14,
+      top: 108,
+      left: sheetOpen ? 380 : 24,
+      right: 64,
+      bottom: 28,
     };
   }
   if (window.innerWidth >= 640) {
     return {
-      top: 76,
-      left: sheetOpen ? 368 : 16,
-      right: 20,
-      bottom: 14,
+      top: 108,
+      left: sheetOpen ? 372 : 20,
+      right: 56,
+      bottom: 26,
     };
   }
   return {
-    top: 132,
-    left: 6,
-    right: 6,
-    bottom: sheetOpen ? Math.round(window.innerHeight * 0.39) : 16,
+    top: 144,
+    left: 12,
+    right: 12,
+    bottom: sheetOpen ? Math.round(window.innerHeight * 0.42) : 28,
   };
 }
 
 /**
- * 사각형 BBOX 대신 실제 안양시 행정경계 398개 꼭짓점을 3D 원근(pitch·bearing)으로 직접 투영해
- * 가시 영역(pad 내부)에 빈 여백 없이 안양시 지도가 꽉 차는 정확한 중심·줌을 계산한다.
+ * 사각형 BBOX 대신 실제 안양시 행정경계 꼭짓점을 3D 원근(pitch·bearing)으로 직접 투영해
+ * 가시 영역(pad 내부)에 안양시 전체가 잘리지 않고 꽉 차는 정확한 중심·줌을 계산한다.
  */
 function solveTightAnyangCamera(
   map: MlMap,
@@ -982,14 +982,14 @@ function solveTightAnyangCamera(
   guardRef.current = true;
   try {
     map.jumpTo({
-      center: [126.938, 37.402],
-      zoom: 12.6,
+      center: [126.928, 37.403],
+      zoom: 11.9,
       pitch,
       bearing,
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
     });
 
-    for (let iter = 0; iter < 5; iter++) {
+    for (let iter = 0; iter < 6; iter++) {
       let minX = Infinity;
       let maxX = -Infinity;
       let minY = Infinity;
