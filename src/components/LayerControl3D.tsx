@@ -1,6 +1,7 @@
 "use client";
 
 import Icon, { LAYER_ICON } from "@/components/Icon";
+import type { AnyangSpecialVisualState } from "@/lib/anyangSpecial";
 import {
   azimuthToCardinal8Ko,
   getSunPosition,
@@ -79,6 +80,8 @@ export default function LayerControl3D({
   onChangeMood,
   sunTimeMinutes = null,
   onChangeSunTimeMinutes,
+  specialVisual,
+  onChangeSpecialVisual,
   quality,
   onChangeQuality,
   mapEngine,
@@ -92,6 +95,8 @@ export default function LayerControl3D({
   onChangeMood: (m: LightingMood) => void;
   sunTimeMinutes?: number | null;
   onChangeSunTimeMinutes?: (minutes: number | null) => void;
+  specialVisual?: AnyangSpecialVisualState;
+  onChangeSpecialVisual?: (patch: Partial<AnyangSpecialVisualState>) => void;
   quality: QualityTier;
   onChangeQuality: (q: QualityTier) => void;
   mapEngine: MapEngineMode;
@@ -261,6 +266,42 @@ export default function LayerControl3D({
                         }`}
                       >
                         {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {specialVisual && onChangeSpecialVisual && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[var(--text-faint)]">안양 3D 연출</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ["districtContrast", "만안/동안", "#f59e0b"],
+                      ["railUnderground", "경부선 지하화", "#16a34a"],
+                      ["railXray", "철도 X-Ray", "#06b6d4"],
+                      ["safeHome", "안심귀갓길", "#eab308"],
+                    ] as const
+                  ).map(([key, label, color]) => {
+                    const active = specialVisual[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeSpecialVisual({ [key]: !active })}
+                        className={`press rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                          active
+                            ? "border-transparent text-white shadow-sm"
+                            : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                        }`}
+                        style={active ? { backgroundColor: color } : undefined}
+                      >
+                        {label}
                       </button>
                     );
                   })}

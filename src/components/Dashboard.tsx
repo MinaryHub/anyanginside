@@ -92,6 +92,7 @@ import BuildingCard from "@/components/BuildingCard";
 import FutureRailCard from "@/components/FutureRailCard";
 import TrailCard from "@/components/TrailCard";
 import LayerControl3D from "@/components/LayerControl3D";
+import AnyangShowcaseDrawer from "@/components/AnyangShowcaseDrawer";
 import QuickLayerBar from "@/components/QuickLayerBar";
 import Map3DLegend from "@/components/Map3DLegend";
 import InstallHint from "@/components/InstallHint";
@@ -109,6 +110,15 @@ import {
   VISION_PILLAR_META,
   type AnyangVisionHub,
 } from "@/lib/anyangVision";
+import {
+  ANYANG_9_VIEWS,
+  APAP_ARTWORKS,
+  DEFAULT_SPECIAL_VISUAL,
+  PYEONGCHON_REDEV_DISTRICTS,
+  SMART_CITY_CENTER,
+  type AnyangSpecialSelection,
+  type AnyangSpecialVisualState,
+} from "@/lib/anyangSpecial";
 import PlacesPanel from "@/components/panels/PlacesPanel";
 import WeatherPanel from "@/components/panels/WeatherPanel";
 import AirPanel from "@/components/panels/AirPanel";
@@ -413,12 +423,22 @@ function DashboardInner({
   >(null);
   const [activeDong, setActiveDong] = useState<string | null>(initial.dong);
   const [mapEngine, setMapEngine] = useState<MapEngineMode>("3d");
-  /** 10개 카테고리 다중 선택 필터(기본: 전체 켜짐). 개별 필터를 자유롭게 끄고 켤 수 있다. */
-  const [activeFilters, setActiveFilters] = useState<MapFilterId[]>(ALL_MAP_FILTER_IDS);
+  /** 카테고리 다중 선택 필터 (안양9경·선도지구는 기본 꺼짐, 개별 필터를 자유롭게 끄고 켤 수 있다). */
+  const [activeFilters, setActiveFilters] = useState<MapFilterId[]>(() =>
+    ALL_MAP_FILTER_IDS.filter((id) => id !== "anyang9" && id !== "redev"),
+  );
   const enableFilter = useCallback((id: MapFilterId) => {
     setActiveFilters((cur) => (cur.includes(id) ? cur : [...cur, id]));
   }, []);
   const [layers3d, setLayers3d] = useState<PublicLayerState>(DEFAULT_LAYERS_3D);
+  const [specialVisual, setSpecialVisual] = useState<AnyangSpecialVisualState>(
+    DEFAULT_SPECIAL_VISUAL,
+  );
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [selectedSpecial, setSelectedSpecial] = useState<AnyangSpecialSelection | null>(null);
+  const updateSpecialVisual = useCallback((patch: Partial<AnyangSpecialVisualState>) => {
+    setSpecialVisual((prev) => ({ ...prev, ...patch }));
+  }, []);
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [dong3dMetric, setDong3dMetric] = useState<Dong3DMetric>("population");
   const [quality3d, setQuality3d] = useState<QualityTier>("auto");
@@ -621,6 +641,8 @@ function DashboardInner({
       dong3d: dong3dOn,
       transit: activeFilters.includes("transit") || !!busAlert,
       vision: activeFilters.includes("vision"),
+      anyang9: activeFilters.includes("anyang9"),
+      redev: activeFilters.includes("redev"),
       futureRail: activeFilters.includes("futureRail"),
       trails: activeFilters.includes("trails"),
       traffic: activeFilters.includes("traffic"),
@@ -1743,6 +1765,8 @@ function DashboardInner({
       library: libraryMarkers.length,
       transit: liveBuses > 0 ? liveBuses : mapStops.length,
       vision: ANYANG_VISION_HUBS.length,
+      anyang9: ANYANG_9_VIEWS.length + APAP_ARTWORKS.length,
+      redev: PYEONGCHON_REDEV_DISTRICTS.length,
       futureRail: ANYANG_FUTURE_STATION_COUNT,
       trails: ANYANG_TRAILS.length,
       traffic: trafficSegments.length + mapIncidents.length,
@@ -1806,6 +1830,12 @@ function DashboardInner({
       }
       if (turningOff && id === "vision") {
         setMarker((m) => (m?.kind === "vision" ? null : m));
+      }
+      if (turningOff && id === "anyang9") {
+        setSelectedSpecial((s) => (s?.kind === "anyang9" || s?.kind === "apap" ? null : s));
+      }
+      if (turningOff && id === "redev") {
+        setSelectedSpecial((s) => (s?.kind === "redev" ? null : s));
       }
       return turningOff ? cur.filter((x) => x !== id) : [...cur, id];
     });
@@ -2232,6 +2262,9 @@ function DashboardInner({
             }
             selectedTrailId={marker?.kind === "trail" ? marker.trail.id : null}
             selectedVisionHubId={marker?.kind === "vision" ? marker.hub.id : null}
+            specialVisual={specialVisual}
+            weatherRain1h={weather.data?.ok ? (weather.data.data.now?.rain1h ?? null) : null}
+            weatherAlertsCount={weather.data?.ok ? (weather.data.data.alerts?.length ?? 0) : 0}
             onSelectPlace={handleSelectPlace}
             onSelectMedical={selectMedical}
             onSelectEmergency={selectEmergency}
@@ -2256,6 +2289,10 @@ function DashboardInner({
             onSelectFutureRailLine={handleSelectFutureRailLine}
             onSelectTrail={handleSelectTrail}
             onSelectVisionHub={handleSelectVisionHub}
+            onSelectSpecial={(sel) => {
+              setSelectedSpecial(sel);
+              setMarker(null);
+            }}
             onClearTrack={clearTracked}
             onSelectStop={selectStop}
             onSelectIncident={selectIncident}
@@ -2546,6 +2583,8 @@ function DashboardInner({
         onChangeMood={setLightingMood}
         sunTimeMinutes={sunTimeMinutes}
         onChangeSunTimeMinutes={setSunTimeMinutes}
+        specialVisual={specialVisual}
+        onChangeSpecialVisual={updateSpecialVisual}
         quality={quality3d}
         onChangeQuality={setQuality3d}
         mapEngine={mapEngine}
@@ -2731,6 +2770,147 @@ function DashboardInner({
           dongMetric={dong3dMetric}
           hasTraffic={showTrafficLayer}
         />
+      )}
+
+      {/* 안양 특색 쇼케이스 드로어 열기 버튼 (범례 우측) */}
+      {is3d && !bottomCard && !sheetOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setShowcaseOpen((v) => !v);
+            setLayerPanelOpen(false);
+          }}
+          aria-expanded={showcaseOpen}
+          className={`glass press absolute bottom-[calc(var(--dock-h)+28px)] left-[98px] z-20 flex h-8 items-center gap-1.5 rounded-[var(--radius-full)] px-3 text-[11.5px] font-bold transition sm:bottom-[calc(var(--dock-h)+26px)] sm:left-[102px] ${
+            showcaseOpen ||
+            specialVisual.districtContrast ||
+            specialVisual.railUnderground ||
+            specialVisual.railXray ||
+            specialVisual.redevMassProgress > 0 ||
+            specialVisual.safeHome ||
+            specialVisual.apapZone ||
+            specialVisual.lifeRhythm !== "off"
+              ? "bg-[#d946ef] text-white shadow-sm"
+              : "text-[var(--text)]"
+          }`}
+        >
+          <Icon name="sparkles" size={14} strokeWidth={1.9} />
+          <span>안양 특색</span>
+        </button>
+      )}
+
+      {is3d && (
+        <AnyangShowcaseDrawer
+          open={showcaseOpen && !bottomCard && !sheetOpen}
+          onClose={() => setShowcaseOpen(false)}
+          visual={specialVisual}
+          onChangeVisual={updateSpecialVisual}
+          onFlyTo={(opts) =>
+            setFocusTarget((cur) => ({
+              lat: opts.lat,
+              lng: opts.lng,
+              zoom: opts.zoom,
+              pitch: opts.pitch,
+              bearing: opts.bearing,
+              seq: (cur?.seq ?? 0) + 1,
+            }))
+          }
+          onSetSunTimeMinutes={setSunTimeMinutes}
+          onEnableFilter={enableFilter}
+          onSelectSpecial={(sel) => {
+            setSelectedSpecial(sel);
+            setMarker(null);
+          }}
+          rain1hMm={weather.data?.ok ? (weather.data.data.now?.rain1h ?? null) : null}
+          alertsCount={weather.data?.ok ? (weather.data.data.alerts?.length ?? 0) : 0}
+          line4TrainCount={subway.data?.ok ? (subway.data.data.trainsLine4?.length ?? 0) : 0}
+        />
+      )}
+
+      {is3d && selectedSpecial && !bottomCard && !sheetOpen && (
+        <div
+          role="dialog"
+          aria-label="선택된 안양 특색 정보"
+          className="glass pop-in absolute bottom-[calc(var(--dock-h)+68px)] right-2.5 z-30 w-[min(320px,calc(100vw-20px))] rounded-[var(--radius-xl)] p-3.5 sm:bottom-[calc(var(--dock-h)+66px)] sm:right-3"
+        >
+          {(() => {
+            let badge = "";
+            let badgeColor = "#0284c7";
+            let title = "";
+            let subtitle = "";
+            let body = "";
+            if (selectedSpecial.kind === "anyang9") {
+              badge = `안양9경 · ${selectedSpecial.item.order}경`;
+              badgeColor = selectedSpecial.item.color;
+              title = selectedSpecial.item.name;
+              subtitle = `${selectedSpecial.item.dong} · ${selectedSpecial.item.address}`;
+              body = `${selectedSpecial.item.summary} ${selectedSpecial.item.tip}`;
+            } else if (selectedSpecial.kind === "apap") {
+              badge = selectedSpecial.item.edition;
+              badgeColor = "#c026d3";
+              title = selectedSpecial.item.title;
+              subtitle = selectedSpecial.item.artist;
+              body = selectedSpecial.item.description;
+            } else if (selectedSpecial.kind === "redev") {
+              badge = `선도지구 · 최고 ${selectedSpecial.item.maxFloors}층`;
+              badgeColor = selectedSpecial.item.color;
+              title = selectedSpecial.item.name;
+              subtitle = `${selectedSpecial.item.complexes} (${selectedSpecial.item.currentHouseholds.toLocaleString()}→${selectedSpecial.item.targetHouseholds.toLocaleString()}세대)`;
+              body = selectedSpecial.item.status;
+            } else if (selectedSpecial.kind === "life") {
+              badge = "안양 생활 리듬";
+              badgeColor = selectedSpecial.item.color;
+              title = selectedSpecial.item.name;
+              subtitle = selectedSpecial.item.peakHours;
+              body = selectedSpecial.item.summary;
+            } else if (selectedSpecial.kind === "river") {
+              badge = selectedSpecial.item.stream;
+              badgeColor = "#0ea5e9";
+              title = selectedSpecial.item.name;
+              subtitle = "안양천·학의천 수변 거점";
+              body = selectedSpecial.item.note;
+            } else if (selectedSpecial.kind === "safe") {
+              badge = "안심귀갓길";
+              badgeColor = "#eab308";
+              title = selectedSpecial.item.name;
+              subtitle = selectedSpecial.item.dong;
+              body = selectedSpecial.item.summary;
+            } else {
+              badge = "24시간 통합 관제";
+              badgeColor = "#0284c7";
+              title = SMART_CITY_CENTER.name;
+              subtitle = SMART_CITY_CENTER.dong;
+              body = SMART_CITY_CENTER.summary;
+            }
+            return (
+              <>
+                <div className="mb-1.5 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span
+                      className="inline-block rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                      style={{ backgroundColor: badgeColor }}
+                    >
+                      {badge}
+                    </span>
+                    <h3 className="mt-1 truncate text-[13.5px] font-extrabold text-[var(--text)]">
+                      {title}
+                    </h3>
+                    <p className="text-[11px] font-semibold text-[var(--text-muted)]">{subtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="상세 카드 닫기"
+                    onClick={() => setSelectedSpecial(null)}
+                    className="press flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+                <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">{body}</p>
+              </>
+            );
+          })()}
+        </div>
       )}
 
       {/* 보조 2D 모드 전용 도로 소통 범례 */}

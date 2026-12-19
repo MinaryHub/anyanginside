@@ -419,6 +419,8 @@ export type MapFilterId =
   | "library"
   | "transit"
   | "vision"
+  | "anyang9"
+  | "redev"
   | "futureRail"
   | "trails"
   | "traffic"
@@ -441,6 +443,8 @@ export const MAP_FILTERS: MapFilterMeta[] = [
   { id: "library", label: "도서관", color: "#2563eb" },
   { id: "transit", label: "대중교통", color: "#0284c7" },
   { id: "vision", label: "안양비전", color: "#0d9488" },
+  { id: "anyang9", label: "안양9경·APAP", color: "#d946ef" },
+  { id: "redev", label: "선도지구·특화", color: "#f59e0b" },
   { id: "futureRail", label: "미래철도", color: "#8b5cf6" },
   { id: "trails", label: "등산·산책", color: "#16a34a" },
   { id: "traffic", label: "교통상황", color: "#d97706" },
@@ -463,6 +467,8 @@ export type PublicLayerId =
   | "cctv"
   | "transit"
   | "vision"
+  | "anyang9"
+  | "redev"
   | "futureRail"
   | "trails"
   | "medical"
@@ -546,6 +552,24 @@ export const PUBLIC_LAYERS: PublicLayerMeta[] = [
     color: "#0d9488",
     source: "안양시청 공식 비전",
     desc: "시민과 함께하는 스마트 행복도시 안양 · 6대 거점 · 안양천·학의천 국가정원 생태축",
+  },
+  {
+    id: "anyang9",
+    label: "안양9경·APAP",
+    shortLabel: "9경·APAP",
+    emoji: "🎨",
+    color: "#d946ef",
+    source: "안양시 문화관광·APAP",
+    desc: "안양9경 명소·망해암 일몰 뷰·APAP 야외 작품 10점 및 예술공원 아트존",
+  },
+  {
+    id: "redev",
+    label: "선도지구·특화",
+    shortLabel: "선도지구",
+    emoji: "🏗️",
+    color: "#f59e0b",
+    source: "평촌 노후계획도시 정비",
+    desc: "평촌 1기 신도시 재건축 선도지구(A-17·A-18·A-19) 구역 및 3D 매스 프리뷰",
   },
   {
     id: "futureRail",
@@ -640,6 +664,8 @@ export const DEFAULT_LAYERS_3D: PublicLayerState = {
   cctv: false,
   transit: true,
   vision: true,
+  anyang9: false,
+  redev: false,
   futureRail: true,
   trails: true,
   medical: false,
@@ -760,6 +786,7 @@ export interface FocusTarget3D {
   lng: number;
   zoom: number;
   pitch?: number;
+  bearing?: number;
   seq: number;
 }
 

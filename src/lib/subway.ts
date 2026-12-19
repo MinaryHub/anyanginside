@@ -389,6 +389,31 @@ async function fetchArrivals(key: string, stationQuery: string, subwayId: string
   );
 }
 
+const LINE4_CORRIDOR_STATIONS = new Set([
+  "산본",
+  "금정",
+  "범계",
+  "평촌",
+  "인덕원",
+  "정부과천청사",
+  "과천",
+]);
+
+async function fetchLine4Positions(key: string): Promise<RawPosition[]> {
+  const url = `http://swopenAPI.seoul.go.kr/api/subway/${encodeURIComponent(key)}/json/realtimePosition/0/100/${encodeURIComponent("4호선")}`;
+  const res = await timedFetch(url, {}, 7_000);
+  if (!res.ok) throw new Error(`4호선 위치 API HTTP ${res.status}`);
+
+  const json = (await res.json()) as SeoulSubwayResponse;
+  const code = json.errorMessage?.code ?? json.code;
+  if (code && code !== "INFO-000" && code !== "INFO-200") {
+    throw new Error(`${code}: ${json.errorMessage?.message ?? json.message ?? "조회 오류"}`);
+  }
+  return (json.realtimePositionList ?? []).filter(
+    (r) => (!r.subwayId || r.subwayId === "1004") && LINE4_CORRIDOR_STATIONS.has(normalizeStationName(r.statnNm)),
+  );
+}
+
 async function fetchLine1Positions(key: string): Promise<RawPosition[]> {
   const url = `http://swopenAPI.seoul.go.kr/api/subway/${encodeURIComponent(key)}/json/realtimePosition/0/100/${encodeURIComponent(ANYANG_STATION.lineName)}`;
   const res = await timedFetch(url, {}, 7_000);
@@ -466,18 +491,24 @@ export async function fetchAnyangSubway(rawKey?: string, stationQuery = "안양"
     };
   }
 
-  // 도착정보(안양역 ETA)와 실시간 열차위치(경부선 안양 구간 전편성)를 병렬 조회
-  const [arrSettled, posSettled] = await Promise.allSettled([
+  // 도착정보(안양역 ETA)와 실시간 열차위치(1호선 경부선 + 4호선 과천선)를 병렬 조회
+  const [arrSettled, posSettled, pos4Settled] = await Promise.allSettled([
     fetchArrivals(key, stationMeta.query, stationMeta.subwayId),
     fetchLine1Positions(key),
+    fetchLine4Positions(key),
   ]);
 
-  if (arrSettled.status === "rejected" && posSettled.status === "rejected") {
+  if (
+    arrSettled.status === "rejected" &&
+    posSettled.status === "rejected" &&
+    pos4Settled.status === "rejected"
+  ) {
     throw arrSettled.reason;
   }
 
   const arrRows = arrSettled.status === "fulfilled" ? arrSettled.value : [];
   const posRows = posSettled.status === "fulfilled" ? posSettled.value : [];
+  const pos4Rows = pos4Settled.status === "fulfilled" ? pos4Settled.value : [];
 
   /** 열차 진행 방향 기준 경부선 진척도 (클수록 더 진행함, 알 수 없으면 -1) */
   const stationProgress = (stationName: string | undefined, direction: "up" | "down"): number => {
@@ -743,6 +774,33 @@ export async function fetchAnyangSubway(rawKey?: string, stationQuery = "안양"
 
   const trains = [...trainsMap.values()];
 
+  const trainsLine4: SubwayLiveTrain[] = [];
+  for (const p of pos4Rows) {
+    const direction: "up" | "down" = String(p.updnLine ?? "") === "0" ? "up" : "down";
+    const rawNo = String(p.trainNo ?? "").trim();
+    const normNo = normalizeTrainNo(rawNo);
+    const stationName = normalizeStationName(p.statnNm);
+    if (!stationName) continue;
+    const posObsMs = parseSeoulKstMs(p.recptnDt, nowMs);
+    if (Math.max(0, (nowMs - posObsMs) / 1000) > SUBWAY_MAX_STALE_SEC) continue;
+    const posSttus = Number(p.trainSttus);
+    const validPosSttus = Number.isFinite(posSttus) ? posSttus : 99;
+    trainsLine4.push({
+      id: `l4:${direction}:${normNo || stationName}`,
+      trainNo: rawNo || normNo || stationName,
+      direction,
+      destination: String(p.statnTnm ?? "").trim() || (direction === "up" ? "불암산" : "오이도"),
+      trainType: mapDirectAt(p.directAt),
+      stationName,
+      statusCode: validPosSttus,
+      etaSec: null,
+      arvlMsg: mapPositionStatusLabel(stationName, validPosSttus),
+      isLast: String(p.lstcarAt ?? "") === "1",
+      observedAt: posObsMs,
+      source: "position",
+    });
+  }
+
   return {
     stationName: ANYANG_STATION.name,
     lineName: ANYANG_STATION.lineName,
@@ -751,6 +809,7 @@ export async function fetchAnyangSubway(rawKey?: string, stationQuery = "안양"
     up: liveUp.slice(0, 6),
     down: liveDown.slice(0, 6),
     trains,
+    trainsLine4,
     source: "seoul-live",
     observedAt: nowMs,
     updatedAt: new Date(nowMs).toISOString(),

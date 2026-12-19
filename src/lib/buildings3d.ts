@@ -1,4 +1,5 @@
 import type { ExpressionSpecification } from "maplibre-gl";
+import { getRedevDistrictForPoint } from "./anyangSpecial";
 import type { ResolvedMood } from "./map3d";
 
 /**
@@ -132,6 +133,21 @@ export function decodeBuildings3D(payload: CompactBuildingsPayload): DecodedBuil
     }
     ring.push(ring[0]);
 
+    const vertexCount = ring.length - 1;
+    let sumLng = 0;
+    let sumLat = 0;
+    for (let i = 0; i < vertexCount; i++) {
+      sumLng += ring[i][0];
+      sumLat += ring[i][1];
+    }
+    const cx = sumLng / vertexCount;
+    const cy = sumLat / vertexCount;
+    const redev = getRedevDistrictForPoint(cy, cx);
+    const redevId = redev ? redev.id : "";
+    const redevH = redev
+      ? Math.min(redev.targetHeightM, Math.max(Math.round(h * redev.scaleFactor), 36))
+      : h;
+
     buildings.push({
       type: "Feature",
       id: idx + 1,
@@ -141,6 +157,8 @@ export function decodeBuildings3D(payload: CompactBuildingsPayload): DecodedBuil
         c,
         f,
         n,
+        redev: redevId,
+        redevH,
       },
       geometry: {
         type: "Polygon",
@@ -159,6 +177,7 @@ export function decodeBuildings3D(payload: CompactBuildingsPayload): DecodedBuil
             base: h,
             h: h + capAdd,
             c,
+            redev: redevId,
           },
           geometry: {
             type: "Polygon",

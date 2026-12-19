@@ -506,6 +506,8 @@ export interface SubwayPayload {
   down: SubwayArrival[];
   /** realtimePosition + realtimeStationArrival 통합 실시간 열차 목록 (안양 통과 후 열차 포함) */
   trains?: SubwayLiveTrain[];
+  /** 4호선(과천선) 안양 구간 실시간 열차 목록 (산본·금정·범계·평촌·인덕원·정부과천청사·과천) */
+  trainsLine4?: SubwayLiveTrain[];
   source: "seoul-live" | "seoul-sample";
   /** 가장 최근 관측 시각 (Unix ms) */
   observedAt?: number;

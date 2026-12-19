@@ -260,6 +260,12 @@ const PATHS: Record<string, ReactNode> = {
       <circle cx="12" cy="12" r="1.4" />
     </>
   ),
+  sparkles: (
+    <>
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+      <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof PATHS;
@@ -285,6 +291,8 @@ export const FILTER_ICON: Record<MapFilterId, IconName> = {
   library: "book",
   transit: "bus",
   vision: "vision",
+  anyang9: "sparkles",
+  redev: "building",
   futureRail: "train",
   trails: "mountain",
   traffic: "car",
@@ -301,6 +309,8 @@ export const LAYER_ICON: Record<PublicLayerId, IconName> = {
   cctv: "cctv",
   transit: "bus",
   vision: "vision",
+  anyang9: "sparkles",
+  redev: "building",
   futureRail: "train",
   trails: "mountain",
   medical: "medical",

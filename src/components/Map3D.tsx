@@ -41,6 +41,7 @@ import {
 } from "@/lib/busPath";
 import {
   appendBus3D,
+  appendLine4Trains3D,
   appendSubwayTrains3D,
   buildLine1StationsGeoJSON,
   buildLine1TrackGeoJSON,
@@ -49,6 +50,31 @@ import {
   headingToKoreanDir,
   type Vehicle3DBatch,
 } from "@/lib/transit3d";
+import {
+  ANYANG_9_VIEWS,
+  ANYANG_LIFE_ZONES,
+  ANYANG_RIVER_POINTS,
+  ANYANG_SAFE_HOME_ROUTES,
+  APAP_ARTWORKS,
+  DEFAULT_SPECIAL_VISUAL,
+  PYEONGCHON_REDEV_DISTRICTS,
+  RIVER_SEASON_PALETTES,
+  SMART_CITY_CENTER,
+  buildAnyang9GeoJSON,
+  buildApapArtworksGeoJSON,
+  buildApapZoneGeoJSON,
+  buildDistrictContrastGeoJSON,
+  buildIndeogwonQuadNodeGeoJSON,
+  buildLifeRhythmGeoJSON,
+  buildRailUndergroundParkGeoJSON,
+  buildRedevDistrictsGeoJSON,
+  buildRiverPointsGeoJSON,
+  buildSafeHomeGeoJSON,
+  deriveRiverSafetyStatus,
+  resolveRiverSeason,
+  type AnyangSpecialSelection,
+  type AnyangSpecialVisualState,
+} from "@/lib/anyangSpecial";
 import { ANYANG_BUS_ROUTES } from "@/lib/anyangTransitData";
 import { SubwayTrackSync } from "@/lib/subwaySync";
 import { buildDataPillarsGeoJSON } from "@/lib/data3d";
@@ -891,6 +917,9 @@ export interface Map3DProps {
   selectedFutureRailStationId?: string | null;
   selectedTrailId?: string | null;
   selectedVisionHubId?: string | null;
+  specialVisual?: AnyangSpecialVisualState;
+  weatherRain1h?: number | null;
+  weatherAlertsCount?: number;
   onSelectPlace: (p: Place) => void;
   onSelectMedical?: (m: MedicalPlace) => void;
   onSelectEmergency?: (r: EmergencyRoom) => void;
@@ -908,6 +937,7 @@ export interface Map3DProps {
   onSelectFutureRailLine?: (id: FutureRailLineId) => void;
   onSelectTrail?: (trail: AnyangTrail) => void;
   onSelectVisionHub?: (hub: AnyangVisionHub) => void;
+  onSelectSpecial?: (item: AnyangSpecialSelection) => void;
   onClearTrack?: () => void;
   onSelectStop: (s: BusStop) => void;
   onSelectIncident: (i: Incident) => void;
@@ -1086,6 +1116,9 @@ export default function Map3D(props: Map3DProps) {
     selectedFutureRailStationId,
     selectedTrailId,
     selectedVisionHubId,
+    specialVisual = DEFAULT_SPECIAL_VISUAL,
+    weatherRain1h = null,
+    weatherAlertsCount = 0,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1181,6 +1214,7 @@ export default function Map3D(props: Map3DProps) {
       trafficSegments.length > 0 ? buildTrafficSpeedGrid(trafficSegments) : null;
   }, [trafficSegments]);
   const subwaySyncRef = useRef<SubwayTrackSync | null>(null);
+  const subwaySync4Ref = useRef<SubwayTrackSync | null>(null);
   const busRafRef = useRef<number | null>(null);
   const lastVehicleDrawRef = useRef<number>(0);
   const renderVehiclesRef = useRef<(() => void) | null>(null);
@@ -1578,6 +1612,48 @@ export default function Map3D(props: Map3DProps) {
           map.addSource("vision-hubs-src", {
             type: "geojson",
             data: buildVisionHubPointsGeoJSON(latestRef.current.selectedVisionHubId),
+          });
+          map.addSource("district-contrast-src", {
+            type: "geojson",
+            data: buildDistrictContrastGeoJSON(),
+          });
+          map.addSource("rail-underground-park-src", {
+            type: "geojson",
+            data: buildRailUndergroundParkGeoJSON(),
+          });
+          map.addSource("indeogwon-quad-src", {
+            type: "geojson",
+            data: buildIndeogwonQuadNodeGeoJSON(),
+          });
+          map.addSource("anyang9-src", {
+            type: "geojson",
+            data: buildAnyang9GeoJSON(),
+          });
+          map.addSource("apap-zone-src", {
+            type: "geojson",
+            data: buildApapZoneGeoJSON(),
+          });
+          map.addSource("apap-artworks-src", {
+            type: "geojson",
+            data: buildApapArtworksGeoJSON(),
+          });
+          map.addSource("redev-districts-src", {
+            type: "geojson",
+            data: buildRedevDistrictsGeoJSON(),
+          });
+          map.addSource("life-rhythm-src", {
+            type: "geojson",
+            data: buildLifeRhythmGeoJSON(
+              (latestRef.current.specialVisual ?? DEFAULT_SPECIAL_VISUAL).lifeRhythm,
+            ),
+          });
+          map.addSource("safe-home-src", {
+            type: "geojson",
+            data: buildSafeHomeGeoJSON(),
+          });
+          map.addSource("river-points-src", {
+            type: "geojson",
+            data: buildRiverPointsGeoJSON(),
           });
           map.addSource("bus-routes-src", { type: "geojson", data: emptyFC() });
           map.addSource("vehicles-shadow-src", { type: "geojson", data: emptyFC() });
@@ -2379,6 +2455,229 @@ export default function Map3D(props: Map3DProps) {
                 "line-color": "#10b981",
                 "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.6, 16, 5.4],
                 "line-opacity": 0.86,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vision-eco-shimmer",
+              type: "line",
+              source: "vision-eco-src",
+              layout: { visibility: initVisionVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#a7f3d0",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 16, 2.8],
+                "line-dasharray": [2, 3],
+                "line-opacity": 0.72,
+              },
+            },
+            beforeBuildings,
+          );
+          const initSv = latestRef.current.specialVisual ?? DEFAULT_SPECIAL_VISUAL;
+          map.addLayer(
+            {
+              id: "district-contrast-fill",
+              type: "fill",
+              source: "district-contrast-src",
+              layout: { visibility: initSv.districtContrast ? "visible" : "none" },
+              paint: {
+                "fill-color": ["get", "color"],
+                "fill-opacity": 0.16,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "district-contrast-line",
+              type: "line",
+              source: "district-contrast-src",
+              layout: { visibility: initSv.districtContrast ? "visible" : "none" },
+              paint: {
+                "line-color": ["get", "color"],
+                "line-width": 1.5,
+                "line-opacity": 0.55,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "rail-underground-park-glow",
+              type: "line",
+              source: "rail-underground-park-src",
+              layout: {
+                visibility: initSv.railUnderground ? "visible" : "none",
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#22c55e",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 18, 16, 44],
+                "line-blur": 8,
+                "line-opacity": 0.35,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "rail-underground-park-core",
+              type: "line",
+              source: "rail-underground-park-src",
+              layout: {
+                visibility: initSv.railUnderground ? "visible" : "none",
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#16a34a",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 18],
+                "line-opacity": 0.72,
+              },
+            },
+            beforeBuildings,
+          );
+          const initQuadVis =
+            initSv.railXray || latestRef.current.activeLayers.futureRail ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "indeogwon-quad-rings",
+              type: "line",
+              source: "indeogwon-quad-src",
+              filter: ["==", ["get", "kind"], "ring"],
+              layout: { visibility: initQuadVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": ["get", "color"],
+                "line-width": 2.6,
+                "line-dasharray": [2, 1.5],
+                "line-opacity": 0.85,
+              },
+            },
+            beforeBuildings,
+          );
+          const initApapVis =
+            latestRef.current.activeLayers.anyang9 || initSv.apapZone ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "apap-zone-fill",
+              type: "fill",
+              source: "apap-zone-src",
+              filter: ["==", ["get", "kind"], "zone"],
+              layout: { visibility: initApapVis },
+              paint: {
+                "fill-color": "#d946ef",
+                "fill-opacity": 0.14,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "apap-walk-line",
+              type: "line",
+              source: "apap-zone-src",
+              filter: ["==", ["get", "kind"], "walk"],
+              layout: { visibility: initApapVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#e879f9",
+                "line-width": 3.2,
+                "line-dasharray": [2, 1.4],
+                "line-opacity": 0.9,
+              },
+            },
+            beforeBuildings,
+          );
+          const initRedevVis =
+            latestRef.current.activeLayers.redev || initSv.redevMassProgress > 0 ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "redev-districts-fill",
+              type: "fill",
+              source: "redev-districts-src",
+              filter: ["==", ["get", "kind"], "poly"],
+              layout: { visibility: initRedevVis },
+              paint: {
+                "fill-color": ["get", "color"],
+                "fill-opacity": 0.18,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "redev-districts-outline",
+              type: "line",
+              source: "redev-districts-src",
+              filter: ["==", ["get", "kind"], "poly"],
+              layout: { visibility: initRedevVis },
+              paint: {
+                "line-color": ["get", "color"],
+                "line-width": 2.6,
+                "line-opacity": 0.9,
+              },
+            },
+            beforeBuildings,
+          );
+          const initLifeVis = initSv.lifeRhythm !== "off" ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "life-rhythm-fill",
+              type: "fill",
+              source: "life-rhythm-src",
+              filter: ["==", ["get", "kind"], "zone"],
+              layout: { visibility: initLifeVis },
+              paint: {
+                "fill-color": ["get", "color"],
+                "fill-opacity": 0.22,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "life-rhythm-ring",
+              type: "line",
+              source: "life-rhythm-src",
+              filter: ["==", ["get", "kind"], "zone"],
+              layout: { visibility: initLifeVis },
+              paint: {
+                "line-color": ["get", "color"],
+                "line-width": 2.5,
+                "line-opacity": 0.85,
+              },
+            },
+            beforeBuildings,
+          );
+          const initSafeVis = initSv.safeHome ? "visible" : "none";
+          map.addLayer(
+            {
+              id: "safe-home-glow",
+              type: "line",
+              source: "safe-home-src",
+              filter: ["==", ["get", "kind"], "route"],
+              layout: { visibility: initSafeVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#fde047",
+                "line-width": 10,
+                "line-blur": 5,
+                "line-opacity": 0.36,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "safe-home-line",
+              type: "line",
+              source: "safe-home-src",
+              filter: ["==", ["get", "kind"], "route"],
+              layout: { visibility: initSafeVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#facc15",
+                "line-width": 3.4,
+                "line-opacity": 0.95,
               },
             },
             beforeBuildings,
@@ -3213,6 +3512,195 @@ export default function Map3D(props: Map3DProps) {
             },
           });
 
+          // ── 안양 특색 레이어 포인트·라벨 (인덕원 4중 링 · APAP · 안양9경 · 선도지구 · 생활리듬 · 안심귀갓길 · 수변) ──
+          map.addLayer({
+            id: "indeogwon-quad-label",
+            type: "symbol",
+            source: "indeogwon-quad-src",
+            filter: ["==", ["get", "kind"], "center"],
+            minzoom: 12.0,
+            layout: {
+              visibility: initQuadVis,
+              "text-field": ["get", "name"],
+              "text-size": 11.4,
+              "text-offset": [0, -1.9],
+              "text-anchor": "bottom",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#67e8f9" : "#0e7490",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
+            },
+          });
+          map.addLayer({
+            id: "apap-artworks-dots",
+            type: "circle",
+            source: "apap-artworks-src",
+            layout: { visibility: initApapVis },
+            paint: {
+              "circle-color": "#ffffff",
+              "circle-radius": 5.5,
+              "circle-stroke-width": 2.6,
+              "circle-stroke-color": "#c026d3",
+            },
+          });
+          map.addLayer({
+            id: "apap-artworks-labels",
+            type: "symbol",
+            source: "apap-artworks-src",
+            minzoom: 13.5,
+            layout: {
+              visibility: initApapVis,
+              "text-field": ["get", "title"],
+              "text-size": 10.6,
+              "text-offset": [0, 1.15],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#f5d0fe" : "#86198f",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.0,
+            },
+          });
+          const initAnyang9Vis = latestRef.current.activeLayers.anyang9 ? "visible" : "none";
+          map.addLayer({
+            id: "anyang9-dots",
+            type: "circle",
+            source: "anyang9-src",
+            layout: { visibility: initAnyang9Vis },
+            paint: {
+              "circle-color": ["get", "color"],
+              "circle-radius": 7,
+              "circle-stroke-width": 2.4,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+          map.addLayer({
+            id: "anyang9-labels",
+            type: "symbol",
+            source: "anyang9-src",
+            minzoom: 11.2,
+            layout: {
+              visibility: initAnyang9Vis,
+              "text-field": ["get", "shortName"],
+              "text-size": 11.2,
+              "text-offset": [0, 1.2],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#f8fafc" : "#1e293b",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
+            },
+          });
+          map.addLayer({
+            id: "redev-districts-labels",
+            type: "symbol",
+            source: "redev-districts-src",
+            filter: ["==", ["get", "kind"], "label"],
+            minzoom: 12.2,
+            layout: {
+              visibility: initRedevVis,
+              "text-field": ["get", "label"],
+              "text-size": 11.5,
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#fde68a" : "#92400e",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.4,
+            },
+          });
+          map.addLayer({
+            id: "life-rhythm-labels",
+            type: "symbol",
+            source: "life-rhythm-src",
+            filter: ["==", ["get", "kind"], "label"],
+            minzoom: 11.4,
+            layout: {
+              visibility: initLifeVis,
+              "text-field": ["get", "name"],
+              "text-size": 11.2,
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#f8fafc" : "#0f172a",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
+            },
+          });
+          map.addLayer({
+            id: "safe-home-center",
+            type: "circle",
+            source: "safe-home-src",
+            filter: ["==", ["get", "kind"], "center"],
+            layout: { visibility: initSafeVis },
+            paint: {
+              "circle-color": "#38bdf8",
+              "circle-radius": 8,
+              "circle-stroke-width": 2.6,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+          map.addLayer({
+            id: "safe-home-center-label",
+            type: "symbol",
+            source: "safe-home-src",
+            filter: ["==", ["get", "kind"], "center"],
+            minzoom: 11.8,
+            layout: {
+              visibility: initSafeVis,
+              "text-field": ["get", "name"],
+              "text-size": 11.0,
+              "text-offset": [0, 1.3],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#e0f2fe" : "#0369a1",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
+            },
+          });
+          const initRiverPtsVis =
+            latestRef.current.activeLayers.vision || initSv.riverSeason !== "auto"
+              ? "visible"
+              : "none";
+          map.addLayer({
+            id: "river-points-dots",
+            type: "circle",
+            source: "river-points-src",
+            layout: { visibility: initRiverPtsVis },
+            paint: {
+              "circle-color": "#0ea5e9",
+              "circle-radius": 5.5,
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+          map.addLayer({
+            id: "river-points-labels",
+            type: "symbol",
+            source: "river-points-src",
+            minzoom: 12.6,
+            layout: {
+              visibility: initRiverPtsVis,
+              "text-field": ["get", "name"],
+              "text-size": 10.6,
+              "text-offset": [0, 1.15],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#bae6fd" : "#075985",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.0,
+            },
+          });
+
           // ── 안양 4대 산 · 2대 호수 등산·산책로 거점 마커 · 이름표 ──
           map.addLayer({
             id: "trails-anchors-halo",
@@ -3434,6 +3922,16 @@ export default function Map3D(props: Map3DProps) {
             "vision-hubs-dots",
             "vision-hubs-labels",
             "vision-beacons-3d",
+            "anyang9-dots",
+            "anyang9-labels",
+            "apap-artworks-dots",
+            "apap-artworks-labels",
+            "redev-districts-labels",
+            "life-rhythm-labels",
+            "safe-home-center",
+            "safe-home-center-label",
+            "river-points-dots",
+            "river-points-labels",
             "trails-anchors-dots",
             "trails-anchors-labels",
             "incidents-points",
@@ -3455,6 +3953,8 @@ export default function Map3D(props: Map3DProps) {
             "future-rail-line",
             "trails-line",
             "bus-routes-line",
+            "safe-home-line",
+            "redev-districts-fill",
           ];
           const priorityRank = new Map<string, number>(
             priorityLayers.map((id, idx) => [id, idx]),
@@ -3766,6 +4266,68 @@ export default function Map3D(props: Map3DProps) {
                 subtitle: hub ? `${hub.tagline} · 클릭해 핵심사업 보기` : "클릭해 안양 비전 상세 보기",
                 accent: hub ? hub.color : "#0d9488",
               });
+            } else if (lid === "anyang9-dots" || lid === "anyang9-labels") {
+              const v = ANYANG_9_VIEWS.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: v ? `안양9경 · ${v.name}` : String(propsObj.name ?? "안양9경"),
+                subtitle: v ? `${v.dong} · 클릭해 상세 보기` : undefined,
+                accent: v?.color ?? "#d946ef",
+              });
+            } else if (lid === "apap-artworks-dots" || lid === "apap-artworks-labels") {
+              const a = APAP_ARTWORKS.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: a ? a.title : String(propsObj.title ?? "APAP 작품"),
+                subtitle: a ? `${a.artist} · ${a.edition}` : undefined,
+                accent: "#c026d3",
+              });
+            } else if (lid === "redev-districts-labels" || lid === "redev-districts-fill") {
+              const d = PYEONGCHON_REDEV_DISTRICTS.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: d ? d.name : String(propsObj.name ?? "선도지구"),
+                subtitle: d ? `${d.complexes} · 최고 ${d.maxFloors}층` : undefined,
+                accent: d?.color ?? "#f59e0b",
+              });
+            } else if (lid === "life-rhythm-labels") {
+              const z = ANYANG_LIFE_ZONES.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: z ? z.name : String(propsObj.name ?? "생활 리듬 구역"),
+                subtitle: z ? z.peakHours : undefined,
+                accent: z?.color ?? "#0ea5e9",
+              });
+            } else if (lid === "safe-home-center" || lid === "safe-home-center-label") {
+              setHoverTip({
+                x,
+                y,
+                title: SMART_CITY_CENTER.name,
+                subtitle: `${SMART_CITY_CENTER.dong} · 24시간 통합 관제`,
+                accent: "#38bdf8",
+              });
+            } else if (lid === "safe-home-line") {
+              const r = ANYANG_SAFE_HOME_ROUTES.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: r ? r.name : String(propsObj.name ?? "안심귀갓길"),
+                subtitle: r ? r.dong : undefined,
+                accent: "#eab308",
+              });
+            } else if (lid === "river-points-dots" || lid === "river-points-labels") {
+              const rv = ANYANG_RIVER_POINTS.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: rv ? rv.name : String(propsObj.name ?? "수변 지점"),
+                subtitle: rv ? `${rv.stream} · 클릭해 안내 보기` : undefined,
+                accent: "#0ea5e9",
+              });
             } else if (
               lid === "trails-anchors-dots" ||
               lid === "trails-anchors-labels" ||
@@ -3911,6 +4473,40 @@ export default function Map3D(props: Map3DProps) {
             ) {
               const hub = getAnyangVisionHubById(String(propsObj.id ?? ""));
               if (hub) p.onSelectVisionHub?.(hub);
+              return;
+            }
+            if (lid === "anyang9-dots" || lid === "anyang9-labels") {
+              const v = ANYANG_9_VIEWS.find((it) => it.id === propsObj.id);
+              if (v) p.onSelectSpecial?.({ kind: "anyang9", item: v });
+              return;
+            }
+            if (lid === "apap-artworks-dots" || lid === "apap-artworks-labels") {
+              const a = APAP_ARTWORKS.find((it) => it.id === propsObj.id);
+              if (a) p.onSelectSpecial?.({ kind: "apap", item: a });
+              return;
+            }
+            if (lid === "redev-districts-labels" || lid === "redev-districts-fill") {
+              const d = PYEONGCHON_REDEV_DISTRICTS.find((it) => it.id === propsObj.id);
+              if (d) p.onSelectSpecial?.({ kind: "redev", item: d });
+              return;
+            }
+            if (lid === "life-rhythm-labels") {
+              const z = ANYANG_LIFE_ZONES.find((it) => it.id === propsObj.id);
+              if (z) p.onSelectSpecial?.({ kind: "life", item: z });
+              return;
+            }
+            if (lid === "safe-home-center" || lid === "safe-home-center-label") {
+              p.onSelectSpecial?.({ kind: "smartcenter" });
+              return;
+            }
+            if (lid === "safe-home-line") {
+              const r = ANYANG_SAFE_HOME_ROUTES.find((it) => it.id === propsObj.id);
+              if (r) p.onSelectSpecial?.({ kind: "safe", item: r });
+              return;
+            }
+            if (lid === "river-points-dots" || lid === "river-points-labels") {
+              const rv = ANYANG_RIVER_POINTS.find((it) => it.id === propsObj.id);
+              if (rv) p.onSelectSpecial?.({ kind: "river", item: rv });
               return;
             }
             if (
@@ -4158,6 +4754,7 @@ export default function Map3D(props: Map3DProps) {
       for (const m of emergencyMarkersRef.current) m.remove();
       busMarks.clear();
       subwaySyncRef.current?.clear();
+      subwaySync4Ref.current?.clear();
       map?.remove();
       mapRef.current = null;
       setMapInstance(null);
@@ -4270,6 +4867,10 @@ export default function Map3D(props: Map3DProps) {
         moodSpec.outsideBuildingOpacity,
       );
     }
+    const sv = p.specialVisual ?? DEFAULT_SPECIAL_VISUAL;
+    const redevProg = Math.max(0, Math.min(1, sv.redevMassProgress));
+    const redevActive = redevProg > 0.001;
+    const xrayActive = sv.railXray;
     if (map.getLayer("anyang-overture-buildings-3d")) {
       map.setLayoutProperty(
         "anyang-overture-buildings-3d",
@@ -4277,10 +4878,17 @@ export default function Map3D(props: Map3DProps) {
         p.activeLayers.buildings ? "visible" : "none",
       );
       map.setLayerZoomRange("anyang-overture-buildings-3d", spec.buildingMinZoom, 24);
+      const baseH: ExpressionSpecification = ["max", ["coalesce", ["get", "h"], 9], 4];
+      const targetRedevH: ExpressionSpecification = [
+        "coalesce",
+        ["get", "redevH"],
+        ["coalesce", ["get", "h"], 9],
+      ];
+      const massH: ExpressionSpecification = redevActive
+        ? ["+", baseH, ["*", ["-", targetRedevH, baseH], redevProg]]
+        : baseH;
       const ovHeight: ExpressionSpecification =
-        terrainLiftM > 0
-          ? ["+", ["max", ["coalesce", ["get", "h"], 9], 5], terrainLiftM]
-          : ["max", ["coalesce", ["get", "h"], 9], 4];
+        terrainLiftM > 0 ? ["+", ["max", massH, 5], terrainLiftM] : massH;
       map.setPaintProperty("anyang-overture-buildings-3d", "fill-extrusion-height", [
         "interpolate",
         ["linear"],
@@ -4305,17 +4913,26 @@ export default function Map3D(props: Map3DProps) {
               ["coalesce", ["get", "mh"], 0],
             ],
       );
+      const baseColorExpr = buildArchitecturalColorExpr(moodSpec.id);
       map.setPaintProperty(
         "anyang-overture-buildings-3d",
         "fill-extrusion-color",
-        buildArchitecturalColorExpr(moodSpec.id),
+        redevActive
+          ? ([
+              "case",
+              ["!=", ["coalesce", ["get", "redev"], ""], ""],
+              "#f59e0b",
+              baseColorExpr,
+            ] as ExpressionSpecification)
+          : baseColorExpr,
       );
-      // 벽 무늬 (무늬가 있으면 색 대신 무늬로 칠한다)
-      //   야경    창문 불빛
-      //   낮·노을 용도별 외벽 (절전 화질에서는 단색 모형 그대로)
-      const nightWindows = moodSpec.id === "night";
+      // 벽 무늬 (X-Ray 또는 재건축 매스 프리뷰 시 단색 반투명/강조 모형으로 표시해 가독성 유지)
+      const nightWindows = moodSpec.id === "night" && !xrayActive && !redevActive;
       const facades =
-        (moodSpec.id === "day" || moodSpec.id === "sunset") && spec.id !== "low";
+        (moodSpec.id === "day" || moodSpec.id === "sunset") &&
+        spec.id !== "low" &&
+        !xrayActive &&
+        !redevActive;
       const wallPattern = nightWindows || facades;
       map.setPaintProperty(
         "anyang-overture-buildings-3d",
@@ -4326,16 +4943,16 @@ export default function Map3D(props: Map3DProps) {
         map.setLayoutProperty(
           "anyang-overture-roof-cap",
           "visibility",
-          wallPattern && p.activeLayers.buildings ? "visible" : "none",
+          wallPattern && p.activeLayers.buildings && !xrayActive && !redevActive
+            ? "visible"
+            : "none",
         );
-        // 옥상은 무늬 없이 — 낮에는 지금까지의 건물 색(흰 모형)이 위에서 보인다
         map.setPaintProperty(
           "anyang-overture-roof-cap",
           "fill-extrusion-color",
-          nightWindows ? NIGHT_ROOF_COLOR : buildArchitecturalColorExpr(moodSpec.id),
+          nightWindows ? NIGHT_ROOF_COLOR : baseColorExpr,
         );
         map.setLayerZoomRange("anyang-overture-roof-cap", spec.buildingMinZoom, 24);
-        // 건물 높이 식을 그대로 따라 올라가야 줌인 중 솟아오를 때도 지붕을 덮는다
         const grow = (v: ExpressionSpecification): ExpressionSpecification => [
           "interpolate",
           ["linear"],
@@ -4345,18 +4962,27 @@ export default function Map3D(props: Map3DProps) {
           spec.buildingFadeZoom,
           v,
         ];
-        map.setPaintProperty("anyang-overture-roof-cap", "fill-extrusion-height", grow(["+", ovHeight, 0.15]));
-        map.setPaintProperty("anyang-overture-roof-cap", "fill-extrusion-base", grow(["-", ovHeight, 0.6]));
+        map.setPaintProperty(
+          "anyang-overture-roof-cap",
+          "fill-extrusion-height",
+          grow(["+", ovHeight, 0.15]),
+        );
+        map.setPaintProperty(
+          "anyang-overture-roof-cap",
+          "fill-extrusion-base",
+          grow(["-", ovHeight, 0.6]),
+        );
       }
-      // 트윈은 살짝 비치는 유리 매스로
+      // X-Ray 투시 모드일 때는 반투명(0.36)으로 지하 철도망·인덕원 4중 링 노출
       map.setPaintProperty(
         "anyang-overture-buildings-3d",
         "fill-extrusion-opacity",
-        moodSpec.twin ? 0.93 : 1,
+        xrayActive ? 0.36 : moodSpec.twin ? 0.93 : 1,
       );
     }
     if (map.getLayer("anyang-overture-roofs-3d")) {
-      const showRoofs = p.activeLayers.buildings && spec.id !== "low";
+      const showRoofs =
+        p.activeLayers.buildings && spec.id !== "low" && !xrayActive && !redevActive;
       map.setLayoutProperty(
         "anyang-overture-roofs-3d",
         "visibility",
@@ -4380,6 +5006,48 @@ export default function Map3D(props: Map3DProps) {
         "anyang-overture-roofs-3d",
         "fill-extrusion-color",
         buildRoofColorExpr(moodSpec.id),
+      );
+    }
+    // 미래철도 지하 투시 시 광역철도 글로우 강조
+    if (map.getLayer("future-rail-glow")) {
+      map.setPaintProperty("future-rail-glow", "line-opacity", xrayActive ? 0.65 : 0.34);
+    }
+    if (map.getLayer("future-rail-line")) {
+      map.setPaintProperty("future-rail-line", "line-opacity", xrayActive ? 1.0 : 0.94);
+    }
+    // 경부선(1호선) 지하화 프리뷰 시 점선 지하 선로 표현
+    if (map.getLayer("line1-track-line")) {
+      map.setPaintProperty(
+        "line1-track-line",
+        "line-dasharray",
+        sv.railUnderground ? [2.2, 2.2] : [1, 0],
+      );
+      map.setPaintProperty("line1-track-line", "line-opacity", sv.railUnderground ? 0.5 : 0.95);
+    }
+    // 살아있는 계절·기상 반응형 안양천·학의천
+    const riverPalette = RIVER_SEASON_PALETTES[resolveRiverSeason(sv.riverSeason)];
+    const riverSafety = deriveRiverSafetyStatus(p.weatherRain1h, p.weatherAlertsCount);
+    const isNightRiver = moodSpec.id === "night" || moodSpec.id === "twin";
+    const riverOuter = riverSafety.level !== "normal" ? riverSafety.color : riverPalette.outerColor;
+    const riverCore = riverSafety.level === "warning" ? "#ef4444" : riverPalette.coreColor;
+    if (map.getLayer("vision-eco-glow")) {
+      map.setPaintProperty("vision-eco-glow", "line-color", riverOuter);
+      map.setPaintProperty(
+        "vision-eco-glow",
+        "line-opacity",
+        riverSafety.level !== "normal" ? 0.58 : isNightRiver ? 0.48 : 0.34,
+      );
+    }
+    if (map.getLayer("vision-eco-line")) {
+      map.setPaintProperty("vision-eco-line", "line-color", riverCore);
+      map.setPaintProperty("vision-eco-line", "line-opacity", riverPalette.opacity + 0.14);
+    }
+    if (map.getLayer("vision-eco-shimmer")) {
+      map.setPaintProperty("vision-eco-shimmer", "line-color", riverPalette.shimmerColor);
+      map.setPaintProperty(
+        "vision-eco-shimmer",
+        "line-opacity",
+        riverSafety.level !== "normal" ? 0.9 : isNightRiver ? 0.78 : 0.62,
       );
     }
     if (map.getLayer("anyang-solar-shadows")) {
@@ -5483,8 +6151,10 @@ export default function Map3D(props: Map3DProps) {
         for (const k of toEvict) marks.delete(k);
 
         if (!subwaySyncRef.current) subwaySyncRef.current = new SubwayTrackSync();
+        if (!subwaySync4Ref.current) subwaySync4Ref.current = new SubwayTrackSync();
         const subNowMs = Date.now();
         appendSubwayTrains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySyncRef.current);
+        appendLine4Trains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySync4Ref.current);
 
         // 안양역 1호선 배지 도착시간을 3D 열차 실제 선로 위치와 2초 주기로 실시간 동기화
         if (subwayEtaSpanRef.current && subNowMs - lastSubwayBadgeMsRef.current >= 2_000) {
@@ -5624,11 +6294,15 @@ export default function Map3D(props: Map3DProps) {
       Boolean(
         s &&
           ((s.trains && s.trains.length > 0) ||
+            (s.trainsLine4 && s.trainsLine4.length > 0) ||
             s.up.length > 0 ||
             s.down.length > 0),
       );
     const hasLiveSubway = Boolean(
-      p.activeLayers.transit && (hasSubwayData(p.subway) || subwaySyncRef.current?.hasActive()),
+      p.activeLayers.transit &&
+        (hasSubwayData(p.subway) ||
+          subwaySyncRef.current?.hasActive() ||
+          subwaySync4Ref.current?.hasActive()),
     );
     const hasLiveFlights = Boolean(p.activeLayers.flights && (p.aircraft?.length ?? 0) > 0);
 
@@ -5643,7 +6317,7 @@ export default function Map3D(props: Map3DProps) {
       return;
     }
 
-    // 이동 중인 3D 버스 · 1호선 전동차 · 안양 상공 항공기가 있으면 GPU 애니메이션 루프 가동
+    // 이동 중인 3D 버스 · 1·4호선 전동차 · 안양 상공 항공기가 있으면 GPU 애니메이션 루프 가동
     if (busRafRef.current == null) {
       const tick = (t: number) => {
         const cur = latestRef.current;
@@ -5654,7 +6328,9 @@ export default function Map3D(props: Map3DProps) {
         }
         const subwayActive = Boolean(
           cur.activeLayers.transit &&
-            (hasSubwayData(cur.subway) || subwaySyncRef.current?.hasActive()),
+            (hasSubwayData(cur.subway) ||
+              subwaySyncRef.current?.hasActive() ||
+              subwaySync4Ref.current?.hasActive()),
         );
         const minInterval = busMarksRef.current.size > 80 ? 75 : 50;
         if (t - lastVehicleDrawRef.current < minInterval) {
@@ -5681,8 +6357,13 @@ export default function Map3D(props: Map3DProps) {
     sunTimeMinutes,
     activeLayers.buildings,
     activeLayers.terrain,
+    activeLayers.anyang9,
+    activeLayers.redev,
     airGrade,
     weatherPrecip,
+    weatherRain1h,
+    weatherAlertsCount,
+    specialVisual,
     dimOutside,
   ]);
 
@@ -5710,6 +6391,21 @@ export default function Map3D(props: Map3DProps) {
     }, FLOW_FRAME_MS);
     return () => window.clearInterval(timer);
   }, [mapReady, lightingMood, activeLayers.traffic]);
+
+  // 안양천·학의천 수변 물결 흐름(shimmer) 연출
+  useEffect(() => {
+    if (!mapReady || !activeLayers.vision) return;
+    let frame = 0;
+    const timer = window.setInterval(() => {
+      const map = mapRef.current;
+      if (!map || document.hidden) return;
+      frame = (frame + 1) % FLOW_DASH_FRAMES.length;
+      if (map.getLayer("vision-eco-shimmer")) {
+        map.setPaintProperty("vision-eco-shimmer", "line-dasharray", FLOW_DASH_FRAMES[frame]);
+      }
+    }, Math.max(260, FLOW_FRAME_MS * 2));
+    return () => window.clearInterval(timer);
+  }, [mapReady, activeLayers.vision]);
 
   // 미래 철도망(GTX-C·인동선·월판선) 및 4대 산·2대 호수 등산·산책로 가시성·선택 강조·야간 라벨 대비 동기화
   useEffect(() => {
@@ -5742,6 +6438,7 @@ export default function Map3D(props: Map3DProps) {
     for (const lid of [
       "vision-eco-glow",
       "vision-eco-line",
+      "vision-eco-shimmer",
       "vision-axis-glow",
       "vision-axis-line",
       "vision-zone-fill",
@@ -5753,6 +6450,38 @@ export default function Map3D(props: Map3DProps) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", visionVis);
     }
 
+    const sv = specialVisual ?? DEFAULT_SPECIAL_VISUAL;
+    const setVis = (ids: string[], on: boolean) => {
+      const vis = on ? "visible" : "none";
+      for (const lid of ids) {
+        if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", vis);
+      }
+    };
+    setVis(["district-contrast-fill", "district-contrast-line"], sv.districtContrast);
+    setVis(["rail-underground-park-glow", "rail-underground-park-core"], sv.railUnderground);
+    setVis(["indeogwon-quad-rings", "indeogwon-quad-label"], sv.railXray || activeLayers.futureRail);
+    setVis(
+      ["apap-zone-fill", "apap-walk-line", "apap-artworks-dots", "apap-artworks-labels"],
+      activeLayers.anyang9 || sv.apapZone,
+    );
+    setVis(["anyang9-dots", "anyang9-labels"], activeLayers.anyang9);
+    setVis(
+      ["redev-districts-fill", "redev-districts-outline", "redev-districts-labels"],
+      activeLayers.redev || sv.redevMassProgress > 0,
+    );
+    setVis(["life-rhythm-fill", "life-rhythm-ring", "life-rhythm-labels"], sv.lifeRhythm !== "off");
+    setVis(
+      ["safe-home-glow", "safe-home-line", "safe-home-center", "safe-home-center-label"],
+      sv.safeHome,
+    );
+    setVis(
+      ["river-points-dots", "river-points-labels"],
+      activeLayers.vision || sv.riverSeason !== "auto",
+    );
+
+    (map.getSource("life-rhythm-src") as GeoJSONSource | undefined)?.setData(
+      buildLifeRhythmGeoJSON(sv.lifeRhythm),
+    );
     (map.getSource("future-rail-lines-src") as GeoJSONSource | undefined)?.setData(
       buildFutureRailLinesGeoJSON(selectedFutureRailLineId),
     );
@@ -5798,15 +6527,33 @@ export default function Map3D(props: Map3DProps) {
       );
       map.setPaintProperty("vision-hubs-labels", "text-halo-color", halo);
     }
+    const labelColorPairs: [string, string, string][] = [
+      ["indeogwon-quad-label", "#67e8f9", "#0e7490"],
+      ["apap-artworks-labels", "#f5d0fe", "#86198f"],
+      ["anyang9-labels", "#f8fafc", "#1e293b"],
+      ["redev-districts-labels", "#fde68a", "#92400e"],
+      ["life-rhythm-labels", "#f8fafc", "#0f172a"],
+      ["safe-home-center-label", "#e0f2fe", "#0369a1"],
+      ["river-points-labels", "#bae6fd", "#075985"],
+    ];
+    for (const [lid, darkCol, lightCol] of labelColorPairs) {
+      if (map.getLayer(lid)) {
+        map.setPaintProperty(lid, "text-color", isDark ? darkCol : lightCol);
+        map.setPaintProperty(lid, "text-halo-color", halo);
+      }
+    }
   }, [
     mapReady,
     activeLayers.futureRail,
     activeLayers.trails,
     activeLayers.vision,
+    activeLayers.anyang9,
+    activeLayers.redev,
     selectedFutureRailLineId,
     selectedFutureRailStationId,
     selectedTrailId,
     selectedVisionHubId,
+    specialVisual,
     lightingMood,
   ]);
 
@@ -6078,6 +6825,7 @@ export default function Map3D(props: Map3DProps) {
       center: [focusTarget.lng, focusTarget.lat],
       zoom: focusTarget.zoom,
       pitch: targetPitch,
+      ...(focusTarget.bearing != null ? { bearing: focusTarget.bearing } : {}),
       padding: viewPadding(),
       duration: 780,
       essential: true,

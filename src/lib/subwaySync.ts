@@ -25,10 +25,24 @@ import {
  */
 
 export interface CorridorAnchors {
-  /** 선로 누적 거리 (m, 석수=0 기준 남행 증가) */
+  /** 선로 누적 거리 (m, 북쪽 기점=0 기준 남행 증가) */
   stationM: Record<string, number>;
   trackTotalM: number;
   anyangM: number;
+  /** 코리더 북→남 역 순서 (미지정 시 1호선 경부선 기본값) */
+  stationOrder?: readonly string[];
+  /** 일반 열차 역간 소요시간(초) */
+  legTimeLocal?: Record<string, number>;
+  /** 급행 열차 역간 소요시간(초) */
+  legTimeExpress?: Record<string, number>;
+  /** 급행 무정차 통과역 */
+  expressPassStations?: ReadonlySet<string>;
+  /** ETA 기준역명 (기본: "안양") */
+  anchorStation?: string;
+  /** 상행 이탈 라벨 */
+  upFallbackLabel?: string;
+  /** 하행 이탈 라벨 */
+  downFallbackLabel?: string;
 }
 
 /** 경부선 북→남 순서 (금천구청~금정 6개역) */
@@ -64,19 +78,23 @@ const MAX_RAIL_SPEED_MPS = 30;
 const MAX_RAIL_ACCEL_MPS2 = 1.6;
 const MAX_RAIL_DECEL_MPS2 = 2.0;
 
-function legKey(a: string, b: string): string {
-  const ia = STATION_ORDER.indexOf(a as (typeof STATION_ORDER)[number]);
-  const ib = STATION_ORDER.indexOf(b as (typeof STATION_ORDER)[number]);
+function legKey(a: string, b: string, order: readonly string[] = STATION_ORDER): string {
+  const ia = order.indexOf(a);
+  const ib = order.indexOf(b);
   return ia <= ib ? `${a}:${b}` : `${b}:${a}`;
 }
 
-function legDurationSec(a: string, b: string, isExpress: boolean): number {
-  const k = legKey(a, b);
-  return (isExpress ? LEG_TIME_EXPRESS[k] : LEG_TIME_LOCAL[k]) ?? 145;
+function legDurationSec(a: string, b: string, isExpress: boolean, anchors?: CorridorAnchors): number {
+  const order = anchors?.stationOrder ?? STATION_ORDER;
+  const k = legKey(a, b, order);
+  const localMap = anchors?.legTimeLocal ?? LEG_TIME_LOCAL;
+  const expMap = anchors?.legTimeExpress ?? LEG_TIME_EXPRESS;
+  return (isExpress ? (expMap[k] ?? localMap[k]) : localMap[k]) ?? 145;
 }
 
-function stopsAtStation(station: string, isExpress: boolean): boolean {
-  return !(isExpress && EXPRESS_PASS_STATIONS.has(station));
+function stopsAtStation(station: string, isExpress: boolean, anchors?: CorridorAnchors): boolean {
+  const pass = anchors?.expressPassStations ?? EXPRESS_PASS_STATIONS;
+  return !(isExpress && pass.has(station));
 }
 
 /**
@@ -112,13 +130,19 @@ function invertRailEase(posRatio: number, stopStart: boolean, stopEnd: boolean):
   return (lo + hi) * 0.5;
 }
 
-function neighborStation(station: string, direction: "up" | "down", step: 1 | -1): string | null {
-  const idx = STATION_ORDER.indexOf(station as (typeof STATION_ORDER)[number]);
+function neighborStation(
+  station: string,
+  direction: "up" | "down",
+  step: 1 | -1,
+  anchors?: CorridorAnchors,
+): string | null {
+  const order = anchors?.stationOrder ?? STATION_ORDER;
+  const idx = order.indexOf(station);
   if (idx < 0) return null;
   // 상행(남→북)은 인덱스 감소(-1), 하행(북→남)은 인덱스 증가(+1)
   const delta = direction === "up" ? -step : step;
   const nextIdx = idx + delta;
-  return nextIdx >= 0 && nextIdx < STATION_ORDER.length ? STATION_ORDER[nextIdx] : null;
+  return nextIdx >= 0 && nextIdx < order.length ? order[nextIdx] : null;
 }
 
 function moveToward(fromM: number, toM: number, ratio: number): number {
@@ -159,10 +183,14 @@ function propagateCorridorFromStation(opts: {
   let rem = Math.max(0, opts.elapsedSec);
   let initialU = Math.max(0, Math.min(0.95, opts.initialCruiseU ?? 0));
 
+  const anchorSt = anchors.anchorStation ?? "안양";
+  const upLabel = anchors.upFallbackLabel ?? "관악 방면";
+  const downLabel = anchors.downFallbackLabel ?? "명학 방면";
+
   for (let hop = 0; hop < 8; hop++) {
     const curM = anchors.stationM[curSt];
     if (curM == null) break;
-    const stopsHere = stopsAtStation(curSt, isExpress);
+    const stopsHere = stopsAtStation(curSt, isExpress, anchors);
 
     if (phase === "approach") {
       if (!stopsHere) {
@@ -213,21 +241,21 @@ function propagateCorridorFromStation(opts: {
     }
 
     // phase === "cruise": curSt → nextSt 전 구간 S-커브 주행 (100% 완주 후 다음 역 정차)
-    const nextSt = neighborStation(curSt, direction, 1);
+    const nextSt = neighborStation(curSt, direction, 1, anchors);
     if (!nextSt || anchors.stationM[nextSt] == null) {
-      // 코리더 끝(석수 북쪽 / 명학 남쪽)을 벗어나면 일정 순항 속도로 자연스럽게 화면 밖 퇴장
+      // 코리더 끝을 벗어나면 일정 순항 속도로 자연스럽게 화면 밖 퇴장
       return {
         distM: curM + dirSign * rem * cruiseSpeed,
         dwelling: false,
         dwellingStation: null,
         speedMps: cruiseSpeed,
-        fallbackLabel: direction === "up" ? "서울 방면" : "수원 방면",
+        fallbackLabel: direction === "up" ? upLabel : downLabel,
       };
     }
 
     const nextM = anchors.stationM[nextSt];
-    const legSec = legDurationSec(curSt, nextSt, isExpress);
-    const stopNext = stopsAtStation(nextSt, isExpress);
+    const legSec = legDurationSec(curSt, nextSt, isExpress, anchors);
+    const stopNext = stopsAtStation(nextSt, isExpress, anchors);
     const startSec = initialU * legSec;
     const totalSec = startSec + rem;
 
@@ -248,7 +276,7 @@ function propagateCorridorFromStation(opts: {
         dwelling: false,
         dwellingStation: null,
         speedMps: instSpeed,
-        fallbackLabel: curSt === "안양" ? "안양 출발" : `${nextSt} 방면`,
+        fallbackLabel: curSt === anchorSt ? `${anchorSt} 출발` : `${nextSt} 방면`,
       };
     }
 
@@ -265,12 +293,12 @@ function propagateCorridorFromStation(opts: {
     dwelling: false,
     dwellingStation: null,
     speedMps: cruiseSpeed,
-    fallbackLabel: direction === "up" ? "서울 방면" : "수원 방면",
+    fallbackLabel: direction === "up" ? upLabel : downLabel,
   };
 }
 
 /**
- * `etaSec`(안양역 도착 예정 초)만으로 실제 역간 구간·정차 시간을 역산해 선로 누적 거리를 구한다.
+ * `etaSec`(기준역 도착 예정 초)만으로 실제 역간 구간·정차 시간을 역산해 선로 누적 거리를 구한다.
  * (`realtimePosition` 이 없거나 코리더 밖 역에서 접근 중일 때 사용)
  */
 function distFromAnyangEta(
@@ -280,18 +308,19 @@ function distFromAnyangEta(
   anchors: CorridorAnchors,
 ): PropagatedRailState {
   const anyangM = anchors.anyangM;
+  const anchorSt = anchors.anchorStation ?? "안양";
   if (remEtaSec <= 0 && remEtaSec >= -SUBWAY_PLATFORM_DWELL_SEC) {
     return {
       distM: anyangM,
       dwelling: true,
-      dwellingStation: "안양",
+      dwellingStation: anchorSt,
       speedMps: 0,
-      fallbackLabel: "안양 정차",
+      fallbackLabel: `${anchorSt} 정차`,
     };
   }
   if (remEtaSec < -SUBWAY_PLATFORM_DWELL_SEC) {
     return propagateCorridorFromStation({
-      startStation: "안양",
+      startStation: anchorSt,
       phase: "cruise",
       elapsedSec: -remEtaSec - SUBWAY_PLATFORM_DWELL_SEC,
       direction,
@@ -300,11 +329,11 @@ function distFromAnyangEta(
     });
   }
 
-  // 안양역 접근 중 (양수 ETA): 안양역에서 접근 방향으로 역순 적분
+  // 기준역 접근 중 (양수 ETA): 기준역에서 접근 방향으로 역순 적분
   let rem = remEtaSec;
-  let curSt = "안양";
+  let curSt = anchorSt;
   while (rem > 0) {
-    const prevSt = neighborStation(curSt, direction, -1);
+    const prevSt = neighborStation(curSt, direction, -1, anchors);
     if (!prevSt) {
       const dirSign = direction === "up" ? 1 : -1;
       const v = isExpress ? 22 : 16.5;
@@ -318,9 +347,9 @@ function distFromAnyangEta(
     }
     const curM = anchors.stationM[curSt];
     const prevM = anchors.stationM[prevSt];
-    const legSec = legDurationSec(prevSt, curSt, isExpress);
-    const stopPrev = stopsAtStation(prevSt, isExpress);
-    const stopCur = stopsAtStation(curSt, isExpress);
+    const legSec = legDurationSec(prevSt, curSt, isExpress, anchors);
+    const stopPrev = stopsAtStation(prevSt, isExpress, anchors);
+    const stopCur = stopsAtStation(curSt, isExpress, anchors);
 
     if (rem <= legSec) {
       const u = 1 - rem / legSec;
@@ -349,18 +378,18 @@ function distFromAnyangEta(
   return {
     distM: anyangM,
     dwelling: true,
-    dwellingStation: "안양",
+    dwellingStation: anchorSt,
     speedMps: 0,
-    fallbackLabel: "안양 정차",
+    fallbackLabel: `${anchorSt} 정차`,
   };
 }
 
 /**
- * 3D 선로 위의 실제 열차 위치(`distM`)에서 안양역 승강장(`anchors.anyangM`)까지의
+ * 3D 선로 위의 실제 열차 위치(`distM`)에서 기준역 승강장(`anchors.anyangM`)까지의
  * 정확한 남은 도착 예정 시간(초)을 역산한다.
- * - 양수: 안양역 접근 중 (초)
- * - 0: 안양역 정차 중
- * - 음수: 안양역을 이미 출발·통과함
+ * - 양수: 기준역 접근 중 (초)
+ * - 0: 기준역 정차 중
+ * - 음수: 기준역을 이미 출발·통과함
  */
 export function estimateAnyangEtaFromTrackDist(
   distM: number,
@@ -378,11 +407,10 @@ export function estimateAnyangEtaFromTrackDist(
     return -Math.round(SUBWAY_PLATFORM_DWELL_SEC + Math.abs(toAnyangM) / cruiseSpeed);
   }
 
-  // 안양역 접근 방향 구간(석수/관악 또는 명학/화서)을 순서대로 탐색해 남은 시간 합산
-  let curSt = "안양";
+  let curSt = anchors.anchorStation ?? "안양";
   let accSec = 0;
   for (let step = 0; step < 5; step++) {
-    const prevSt = neighborStation(curSt, direction, -1);
+    const prevSt = neighborStation(curSt, direction, -1, anchors);
     if (!prevSt || anchors.stationM[prevSt] == null) {
       const curM = anchors.stationM[curSt];
       const extraM = Math.max(0, (curM - distM) * dirSign);
@@ -390,9 +418,9 @@ export function estimateAnyangEtaFromTrackDist(
     }
     const curM = anchors.stationM[curSt];
     const prevM = anchors.stationM[prevSt];
-    const legSec = legDurationSec(prevSt, curSt, isExpress);
-    const stopPrev = stopsAtStation(prevSt, isExpress);
-    const stopCur = stopsAtStation(curSt, isExpress);
+    const legSec = legDurationSec(prevSt, curSt, isExpress, anchors);
+    const stopPrev = stopsAtStation(prevSt, isExpress, anchors);
+    const stopCur = stopsAtStation(curSt, isExpress, anchors);
 
     const spanM = (curM - prevM) * dirSign;
     const fromPrevM = (distM - prevM) * dirSign;
@@ -418,15 +446,16 @@ function formatTrainStatusLabel(
   nowMs: number,
   fallback: string,
   dwellingStation?: string | null,
+  anchorStation = "안양",
 ): string {
-  if (dwellingStation === "안양") return "안양 정차";
+  if (dwellingStation === anchorStation) return `${anchorStation} 정차`;
   if (remEtaSec != null) {
-    if (remEtaSec <= 6 && remEtaSec >= -SUBWAY_PLATFORM_DWELL_SEC) return "안양 정차";
-    if (remEtaSec < -SUBWAY_PLATFORM_DWELL_SEC) return fallback || "안양 출발";
+    if (remEtaSec <= 6 && remEtaSec >= -SUBWAY_PLATFORM_DWELL_SEC) return `${anchorStation} 정차`;
+    if (remEtaSec < -SUBWAY_PLATFORM_DWELL_SEC) return fallback || `${anchorStation} 출발`;
     const clock = formatKstClock(nowMs + remEtaSec * 1000);
-    if (remEtaSec <= SUBWAY_APPROACH_SEC + 5) return `안양 진입 (${clock})`;
+    if (remEtaSec <= SUBWAY_APPROACH_SEC + 5) return `${anchorStation} 진입 (${clock})`;
     if (remEtaSec < 55) return `곧 도착 (${clock})`;
-    return `안양 ${Math.max(1, Math.round(remEtaSec / 60))}분 (${clock})`;
+    return `${anchorStation} ${Math.max(1, Math.round(remEtaSec / 60))}분 (${clock})`;
   }
   return fallback;
 }
@@ -439,9 +468,9 @@ export interface TruthTrackState {
   dwellingStation: string | null;
   /** 추정 순시 속도 (m/s) */
   speedMps: number;
-  /** 안양역 기준 남은 도착 초 (양수 접근, 0 정차, 음수 출발) */
+  /** 기준역 기준 남은 도착 초 (양수 접근, 0 정차, 음수 출발) */
   remEtaSec: number | null;
-  /** 라벨용 상태 문구 (예: "안양 정차", "안양 2분 (18:31)") */
+  /** 라벨용 상태 문구 */
   statusLabel: string;
   /** 7분 이상 갱신 없는 만료 유령 열차 여부 */
   expired: boolean;
@@ -457,6 +486,7 @@ export function computeTruthTrackState(
   nowMs: number,
 ): TruthTrackState {
   const isExpress = isExpressTrain(train.trainType);
+  const anchorSt = anchors.anchorStation ?? "안양";
   const rawAgeSec = Math.max(0, (nowMs - train.observedAt) / 1000);
   if (rawAgeSec > SUBWAY_MAX_STALE_SEC) {
     return {
@@ -477,9 +507,8 @@ export function computeTruthTrackState(
 
   let prop: PropagatedRailState | null = null;
 
-  // 기준 역이 안양 코리더(금정~화서) 내에 있을 때: 연속 다중 역 시간표 전파
   if (stM != null && st) {
-    const prevSt = neighborStation(st, train.direction, -1);
+    const prevSt = neighborStation(st, train.direction, -1, anchors);
 
     if (train.statusCode === 0) {
       prop = propagateCorridorFromStation({
@@ -509,10 +538,9 @@ export function computeTruthTrackState(
         anchors,
       });
     } else if (train.statusCode === 3 && prevSt) {
-      const legSec = legDurationSec(prevSt, st, isExpress);
-      // 전역 출발(3): 안양역 ETA 가 있으면 정확히 일치하는 출발 진행률에서 시작
+      const legSec = legDurationSec(prevSt, st, isExpress, anchors);
       const initU =
-        st === "안양" && train.etaSec != null && train.etaSec > 0 && train.etaSec <= legSec
+        st === anchorSt && train.etaSec != null && train.etaSec > 0 && train.etaSec <= legSec
           ? Math.max(0.05, Math.min(0.85, 1 - train.etaSec / legSec))
           : 0.35;
       prop = propagateCorridorFromStation({
@@ -561,7 +589,6 @@ export function computeTruthTrackState(
     };
   }
 
-  // 표시 위치와 도착 시간의 100% 정합성을 위해 선로 거리 기준 ETA 를 직접 산출
   const remEtaSec = estimateAnyangEtaFromTrackDist(
     prop.distM,
     train.direction,
@@ -576,7 +603,7 @@ export function computeTruthTrackState(
     dwellingStation: prop.dwellingStation,
     speedMps: prop.speedMps,
     remEtaSec,
-    statusLabel: formatTrainStatusLabel(remEtaSec, nowMs, prop.fallbackLabel, prop.dwellingStation),
+    statusLabel: formatTrainStatusLabel(remEtaSec, nowMs, prop.fallbackLabel, prop.dwellingStation, anchorSt),
     expired: false,
   };
 }
@@ -629,11 +656,7 @@ interface TrackedTrainState {
 }
 
 /**
- * 프레임 간 연속성을 유지하는 1호선 실시간 열차 탄성 동기화기.
- *
- * - 새 폴링에서 ETA/위치가 미세하게 흔들려도 순간이동·후진·선로 중간 급정지 없이
- *   실제 전동차처럼 물리 가감속 한계 내에서 부드럽게 합류한다.
- * - 모든 열차의 표시 라벨과 안양역 배지 ETA 가 실제 3D 선로 위치와 1초 단위로 일치한다.
+ * 프레임 간 연속성을 유지하는 1·4호선 실시간 열차 탄성 동기화기.
  */
 export class SubwayTrackSync {
   private readonly states = new Map<string, TrackedTrainState>();
@@ -642,9 +665,13 @@ export class SubwayTrackSync {
     subway: SubwayPayload | null,
     anchors: CorridorAnchors,
     nowMs: number,
+    overrideTrains?: SubwayLiveTrain[],
   ): SyncedSubwayTrain[] {
-    const live = extractLiveTrains(subway);
+    const live = overrideTrains ?? extractLiveTrains(subway);
     const seen = new Set<string>();
+    const anchorSt = anchors.anchorStation ?? "안양";
+    const upLabel = anchors.upFallbackLabel ?? "관악 방면";
+    const downLabel = anchors.downFallbackLabel ?? "명학 방면";
 
     for (const train of live) {
       const truth = computeTruthTrackState(train, anchors, nowMs);
@@ -674,14 +701,12 @@ export class SubwayTrackSync {
 
       const dtSec = Math.max(0.016, Math.min(2.5, (nowMs - prev.lastFrameMs) / 1000));
       const dirSign = train.direction === "up" ? -1 : 1;
-      // 양수 = 실제 보정 위치가 현재 화면보다 앞섬, 음수 = 시뮬레이션이 살짝 앞섬
       const forwardErrM = (truth.distM - prev.shownDistM) * dirSign;
 
       let nextDistM = prev.shownDistM;
       let nextSpeed = prev.curSpeedMps;
 
       if (forwardErrM > 1_100 || forwardErrM < -1_600) {
-        // 비정상 대도약(회차·열차 번호 재사용 등)만 즉시 안착
         nextDistM = truth.distM;
         nextSpeed = truth.speedMps;
       } else if (forwardErrM >= 0) {
@@ -696,9 +721,6 @@ export class SubwayTrackSync {
         const stepM = Math.min(forwardErrM, Math.max(0, nextSpeed) * dtSec);
         nextDistM = prev.shownDistM + dirSign * stepM;
       } else {
-        // 신호 지연 등으로 시뮬레이션이 약간 앞선 경우:
-        // 승강장 정차 중이거나 크게 앞선(-360m 초과) 경우만 정차하고,
-        // 역간 선로에서는 완전히 멈추지 않고 완만한 서행(3.5~6m/s)으로 실차 합류를 기다린다.
         const desiredSpeed =
           truth.dwelling || forwardErrM < -360
             ? 0
@@ -724,8 +746,8 @@ export class SubwayTrackSync {
           ? `${dwellingStation} 정차`
           : shownRemEta < -SUBWAY_PLATFORM_DWELL_SEC
             ? train.direction === "up"
-              ? "관악 방면"
-              : "명학 방면"
+              ? upLabel
+              : downLabel
             : truth.statusLabel;
 
       prev.train = train;
@@ -736,16 +758,15 @@ export class SubwayTrackSync {
       prev.remEtaSec = shownRemEta;
       prev.dwelling = dwelling;
       prev.dwellingStation = dwellingStation;
-      prev.statusLabel = formatTrainStatusLabel(shownRemEta, nowMs, fallbackLabel, dwellingStation);
+      prev.statusLabel = formatTrainStatusLabel(shownRemEta, nowMs, fallbackLabel, dwellingStation, anchorSt);
     }
 
-    // 출발 직후 arrival 목록에서 빠진 열차는 선로 끝까지 자연스럽게 이어서 주행 후 제거
     for (const [id, st] of this.states.entries()) {
       if (seen.has(id)) continue;
       const missingSec = (nowMs - st.lastSeenMs) / 1000;
       const inCorridor =
         st.shownDistM >= -150 && st.shownDistM <= anchors.trackTotalM + 150;
-      if (!inCorridor || missingSec > 90 || !subway) {
+      if (!inCorridor || missingSec > 90 || (!subway && !overrideTrains)) {
         this.states.delete(id);
         continue;
       }
@@ -765,12 +786,11 @@ export class SubwayTrackSync {
         anchors,
         null,
       );
-      st.statusLabel = st.train.direction === "up" ? "관악 방면" : "명학 방면";
+      st.statusLabel = st.train.direction === "up" ? upLabel : downLabel;
     }
 
     const out: SyncedSubwayTrain[] = [];
     for (const st of this.states.values()) {
-      // 가시 선로 범위(석수 ~ 명학 ± 350m) 안의 열차만 3D 편성으로 출력
       if (st.shownDistM < -350 || st.shownDistM > anchors.trackTotalM + 350) continue;
       out.push({
         id: st.train.id,
@@ -787,7 +807,7 @@ export class SubwayTrackSync {
     return out;
   }
 
-  /** 안양역으로 접근·정차 중인 열차 중 가장 빠른 방향별 남은 도착 초를 반환한다 */
+  /** 기준역으로 접근·정차 중인 열차 중 가장 빠른 방향별 남은 도착 초를 반환한다 */
   getNextArrivalEtaSec(direction: "up" | "down"): number | null {
     let best: number | null = null;
     for (const st of this.states.values()) {
