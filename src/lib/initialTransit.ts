@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { isInsideAnyang } from "./geo";
 import { peekSharedCacheMany } from "./sharedCache";
 import { ANYANG_BUS_STOPS } from "./anyangTransitData";
+import type { RouteSegments } from "./busPath";
 import type {
   ApiEnvelope,
   BusFleetPayload,
@@ -16,6 +19,7 @@ export interface BusStopsPayload {
 
 export interface InitialTransitData {
   busStops: ApiEnvelope<BusStopsPayload>;
+  busRoutes?: Record<string, RouteSegments>;
   busFleet?: ApiEnvelope<BusFleetPayload>;
   subway?: ApiEnvelope<SubwayPayload>;
 }
@@ -31,6 +35,22 @@ const STATIC_STOPS: BusStop[] = ANYANG_BUS_STOPS.filter((s) =>
   distance: null,
   routes: s.routes,
 }));
+
+let cachedBusRoutes: Record<string, RouteSegments> | undefined | null = null;
+
+function loadStaticBusRoutes(): Record<string, RouteSegments> | undefined {
+  if (cachedBusRoutes !== null) return cachedBusRoutes;
+  try {
+    const filePath = path.join(process.cwd(), "public/geo/anyang-bus-routes.json");
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as { routes?: Record<string, RouteSegments> };
+    cachedBusRoutes =
+      parsed.routes && Object.keys(parsed.routes).length > 0 ? parsed.routes : undefined;
+  } catch {
+    cachedBusRoutes = undefined;
+  }
+  return cachedBusRoutes;
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -50,7 +70,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 /**
  * 첫 화면 SSR 단계에서 대중교통 초기 스냅샷을 단일 SQL 1회(~50ms)로 즉시 주입한다.
  *
- * - 422개 안양 정류소는 정적 카탈로그에서 0ms 즉시 공급
+ * - 안양 정류소 및 실측 버스 노선망(28개)은 정적 카탈로그에서 0ms 즉시 공급
  * - 실시간 버스·1호선 전동차는 DDL 선행 없는 단일 SELECT(최대 750ms 가드)로 가져와
  *   새로고침(F5) 직후 첫 프레임부터 버스와 열차가 즉시 표시되게 한다.
  */
@@ -73,7 +93,10 @@ export async function getInitialTransit(): Promise<InitialTransitData> {
     750,
   );
 
-  const result: InitialTransitData = { busStops };
+  const result: InitialTransitData = {
+    busStops,
+    busRoutes: loadStaticBusRoutes(),
+  };
   const fleetVal = hits?.get("anyang:fleet:all:v2")?.value as BusFleetPayload | undefined;
   if (fleetVal?.routes?.length) {
     result.busFleet = {

@@ -110,10 +110,10 @@ export const MODES: ModeDef[] = [
     label: "버스·교통",
     icon: "🚌",
     tint: "#dff1fd",
-    hint: "1호선 안양역 · 버스 도착 · 사고·정체 · 전기차 충전",
+    hint: "1·4호선 8개역 · 안양시 버스 노선·정류소 · 도로소통 · 전기차",
     categories: ["SW8", "PKG"],
     layers: { places: true, bus: true, incidents: true, traffic: true, cctv: true },
-    cards: ["traffic", "transit", "subway", "ev", "cctv"],
+    cards: ["subway", "transit", "traffic", "ev", "cctv"],
   },
   {
     id: "food",

@@ -807,6 +807,35 @@ function createSubwayBadgeEl(
   return { el, etaSpan };
 }
 
+function createRailStationPillEl(
+  label: string,
+  lines: ("1" | "4")[],
+): HTMLDivElement {
+  const isTransfer = lines.length === 2;
+  const bg = isTransfer ? "#1e293b" : lines[0] === "4" ? "#00a5de" : "#0052a4";
+  const el = document.createElement("div");
+  el.style.cssText = `
+    display:inline-flex;align-items:center;gap:4px;
+    padding:3px 7px 3px 5px;border-radius:999px;
+    background:${bg};color:#fff;border:1.5px solid rgba(255,255,255,0.88);cursor:pointer;
+    box-shadow:0 2px 7px rgba(15,23,42,0.28);
+    font-size:10.5px;font-weight:800;white-space:nowrap;line-height:1.1;
+    font-family:Pretendard,-apple-system,"Apple SD Gothic Neo",sans-serif;`;
+  for (const ln of lines) {
+    const dot = document.createElement("span");
+    dot.textContent = ln;
+    dot.style.cssText = `
+      display:inline-grid;place-items:center;width:14px;height:14px;border-radius:999px;
+      background:${ln === "4" ? "#00a5de" : "#0052a4"};color:#fff;
+      font-size:9px;font-weight:900;border:1px solid rgba(255,255,255,0.85);`;
+    el.append(dot);
+  }
+  const txt = document.createElement("span");
+  txt.textContent = label;
+  el.append(txt);
+  return el;
+}
+
 function createMeEl(): HTMLDivElement {
   const el = document.createElement("div");
   el.title = "내 위치";
@@ -1077,6 +1106,7 @@ export default function Map3D(props: Map3DProps) {
   const meMarkerRef = useRef<MlMarker | null>(null);
   const subwayMarkerRef = useRef<MlMarker | null>(null);
   const subwayEtaSpanRef = useRef<HTMLSpanElement | null>(null);
+  const stationMarkersRef = useRef<MlMarker[]>([]);
   const lastSubwayBadgeMsRef = useRef<number>(0);
   const landmarkMarkersRef = useRef<MlMarker[]>([]);
   const emergencyMarkersRef = useRef<MlMarker[]>([]);
@@ -2145,104 +2175,8 @@ export default function Map3D(props: Map3DProps) {
             beforeBuildings,
           );
 
-          // ── 추적 중인 버스 노선 경로선 ──
-          map.addLayer(
-            {
-              id: "tracked-route-casing",
-              type: "line",
-              source: "tracked-route-src",
-              layout: { "line-cap": "round", "line-join": "round" },
-              paint: { "line-color": "#ffffff", "line-width": 8.5, "line-opacity": 0.9 },
-            },
-            beforeBuildings,
-          );
-          map.addLayer(
-            {
-              id: "tracked-route-line",
-              type: "line",
-              source: "tracked-route-src",
-              layout: { "line-cap": "round", "line-join": "round" },
-              paint: { "line-color": "#1c7ed6", "line-width": 4.8, "line-opacity": 0.95 },
-            },
-            beforeBuildings,
-          );
-
-          // ── 수도권 1호선(경부선) 실측 선로 및 실시간 운행 버스 노선 ──
-          const initTransitVis = latestRef.current.activeLayers.transit ? "visible" : "none";
-          map.addLayer(
-            {
-              id: "line1-track-casing",
-              type: "line",
-              source: "line1-track-src",
-              layout: {
-                visibility: initTransitVis,
-                "line-cap": "round",
-                "line-join": "round",
-              },
-              paint: {
-                "line-color": "#ffffff",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 5.5, 16, 11],
-                "line-opacity": 0.85,
-              },
-            },
-            beforeBuildings,
-          );
-          map.addLayer(
-            {
-              id: "line1-track-line",
-              type: "line",
-              source: "line1-track-src",
-              layout: {
-                visibility: initTransitVis,
-                "line-cap": "round",
-                "line-join": "round",
-              },
-              paint: {
-                "line-color": "#0052a4",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.2, 16, 6.8],
-                "line-opacity": 0.92,
-              },
-            },
-            beforeBuildings,
-          );
-          map.addLayer(
-            {
-              id: "line4-track-casing",
-              type: "line",
-              source: "line4-track-src",
-              layout: {
-                visibility: initTransitVis,
-                "line-cap": "round",
-                "line-join": "round",
-              },
-              paint: {
-                "line-color": "#ffffff",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 5.5, 16, 11],
-                "line-opacity": 0.85,
-              },
-            },
-            beforeBuildings,
-          );
-          map.addLayer(
-            {
-              id: "line4-track-line",
-              type: "line",
-              source: "line4-track-src",
-              layout: {
-                visibility: initTransitVis,
-                "line-cap": "round",
-                "line-join": "round",
-              },
-              paint: {
-                "line-color": "#00a5de",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.2, 16, 6.8],
-                "line-opacity": 0.92,
-              },
-            },
-            beforeBuildings,
-          );
-
           // ── 안양 4대 산 · 2대 호수 3D 등산·산책로 (지형 밀착 라인) ──
+          const initTransitVis = latestRef.current.activeLayers.transit ? "visible" : "none";
           const initTrailsVis = latestRef.current.activeLayers.trails ? "visible" : "none";
           map.addLayer(
             {
@@ -2469,6 +2403,26 @@ export default function Map3D(props: Map3DProps) {
             },
             beforeBuildings,
           );
+
+          // ── 대중교통 실측 노선망 (교통상황·비전 채움 위에 배치해 항상 또렷하게 시인) ──
+          map.addLayer(
+            {
+              id: "bus-routes-casing",
+              type: "line",
+              source: "bus-routes-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#ffffff",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 4.4, 14, 6.2, 16, 8.6],
+                "line-opacity": ["coalesce", ["get", "casingOpacity"], 0.88],
+              },
+            },
+            beforeBuildings,
+          );
           map.addLayer(
             {
               id: "bus-routes-line",
@@ -2481,9 +2435,105 @@ export default function Map3D(props: Map3DProps) {
               },
               paint: {
                 "line-color": ["coalesce", ["get", "color"], "#1c7ed6"],
-                "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.4, 14, 2.2, 16, 3.6],
-                "line-opacity": ["coalesce", ["get", "opacity"], 0.42],
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 2.5, 14, 3.8, 16, 5.6],
+                "line-opacity": ["coalesce", ["get", "opacity"], 0.86],
               },
+            },
+            beforeBuildings,
+          );
+
+          // ── 수도권 1호선(경부선) · 4호선(과천선) 실측 선로 ──
+          map.addLayer(
+            {
+              id: "line1-track-casing",
+              type: "line",
+              source: "line1-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#ffffff",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 6.8, 16, 12.2],
+                "line-opacity": 0.9,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line1-track-line",
+              type: "line",
+              source: "line1-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#0052a4",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.8, 16, 7.4],
+                "line-opacity": 0.96,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-track-casing",
+              type: "line",
+              source: "line4-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#ffffff",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 6.8, 16, 12.2],
+                "line-opacity": 0.9,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-track-line",
+              type: "line",
+              source: "line4-track-src",
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#00a5de",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.8, 16, 7.4],
+                "line-opacity": 0.96,
+              },
+            },
+            beforeBuildings,
+          );
+
+          // ── 추적 중인 버스 노선 경로선 (항상 최상단 강조) ──
+          map.addLayer(
+            {
+              id: "tracked-route-casing",
+              type: "line",
+              source: "tracked-route-src",
+              layout: { "line-cap": "round", "line-join": "round" },
+              paint: { "line-color": "#ffffff", "line-width": 9.5, "line-opacity": 0.95 },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "tracked-route-line",
+              type: "line",
+              source: "tracked-route-src",
+              layout: { "line-cap": "round", "line-join": "round" },
+              paint: { "line-color": "#1c7ed6", "line-width": 5.5, "line-opacity": 0.98 },
             },
             beforeBuildings,
           );
@@ -2757,33 +2807,33 @@ export default function Map3D(props: Map3DProps) {
             id: "stops-dots",
             type: "circle",
             source: "stops-src",
-            minzoom: 11.2,
-            maxzoom: 14.0,
+            minzoom: 10.8,
+            maxzoom: 13.8,
             layout: { visibility: initTransitVis },
             paint: {
               "circle-color": "#0284c7",
               "circle-stroke-color": "#ffffff",
-              "circle-stroke-width": 1.1,
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.5, 2.2, 13.5, 3.6],
-              "circle-opacity": ["interpolate", ["linear"], ["zoom"], 11.5, 0.72, 13.2, 0.85, 13.9, 0],
-              "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 11.5, 0.85, 13.9, 0],
+              "circle-stroke-width": 1.4,
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.0, 2.8, 13.4, 4.4],
+              "circle-opacity": ["interpolate", ["linear"], ["zoom"], 11.0, 0.85, 13.2, 0.92, 13.7, 0],
+              "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 11.0, 0.92, 13.7, 0],
             },
           });
           map.addLayer({
             id: "stops-points",
             type: "symbol",
             source: "stops-src",
-            minzoom: 13.2,
+            minzoom: 13.0,
             layout: {
               visibility: initTransitVis,
               "icon-image": "stop-bus",
-              "icon-size": ["interpolate", ["linear"], ["zoom"], 13.2, 0.68, 15.0, 0.9, 17, 1.08],
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 13.0, 0.74, 15.0, 0.94, 17, 1.12],
               // 길 양쪽 정류소처럼 겹치면 하나만 — 가까이 가면 둘 다 보인다
               "icon-allow-overlap": false,
               "icon-padding": 1,
             },
             paint: {
-              "icon-opacity": ["interpolate", ["linear"], ["zoom"], 13.2, 0, 13.7, 1],
+              "icon-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0, 13.5, 1],
             },
           });
           map.addLayer({
@@ -2805,6 +2855,26 @@ export default function Map3D(props: Map3DProps) {
               "text-color": "#0c4a6e",
               "text-halo-color": "#ffffff",
               "text-halo-width": 2.0,
+            },
+          });
+          map.addLayer({
+            id: "bus-routes-labels",
+            type: "symbol",
+            source: "bus-routes-src",
+            minzoom: 12.2,
+            layout: {
+              visibility: initTransitVis,
+              "symbol-placement": "line",
+              "symbol-spacing": 280,
+              "text-field": ["concat", ["get", "routeName"], "번"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 12.2, 10, 15, 11.5],
+              "text-font": ["Noto Sans Regular"],
+              "text-max-angle": 35,
+            },
+            paint: {
+              "text-color": ["coalesce", ["get", "color"], "#1c7ed6"],
+              "text-halo-color": "rgba(255,255,255,0.96)",
+              "text-halo-width": 2.2,
             },
           });
 
@@ -3366,6 +3436,7 @@ export default function Map3D(props: Map3DProps) {
             "factories-clusters",
             "future-rail-line",
             "trails-line",
+            "bus-routes-labels",
             "bus-routes-line",
           ];
           const priorityRank = new Map<string, number>(
@@ -3601,7 +3672,7 @@ export default function Map3D(props: Map3DProps) {
                 subtitle: `${isLine4 ? "4호선(과천선)" : "1호선(경부선)"} · 클릭해 역 정보 보기`,
                 accent: isLine4 ? "#00a5de" : "#0052a4",
               });
-            } else if (lid === "bus-routes-line") {
+            } else if (lid === "bus-routes-line" || lid === "bus-routes-labels") {
               setHoverTip({
                 x,
                 y,
@@ -3772,7 +3843,7 @@ export default function Map3D(props: Map3DProps) {
               return;
             }
 
-            if (lid === "bus-routes-line") {
+            if (lid === "bus-routes-line" || lid === "bus-routes-labels") {
               if (typeof propsObj.routeId === "string") {
                 p.onSelectBus?.(propsObj.routeId, String(propsObj.routeName ?? ""));
               }
@@ -4056,6 +4127,8 @@ export default function Map3D(props: Map3DProps) {
       renderVehiclesRef.current = null;
       meMarkerRef.current?.remove();
       subwayMarkerRef.current?.remove();
+      for (const m of stationMarkersRef.current) m.remove();
+      stationMarkersRef.current = [];
       for (const m of landmarkMarkersRef.current) m.remove();
       for (const m of emergencyMarkersRef.current) m.remove();
       busMarks.clear();
@@ -4816,10 +4889,12 @@ export default function Map3D(props: Map3DProps) {
       })),
     });
 
-    // 3-10) 안양역 1호선 실시간 마커
+    // 3-10) 1·4호선 8개역 배지 마커 (안양역은 실시간 ETA 포함, 나머지 7개역은 노선색 알약 배지)
     subwayMarkerRef.current?.remove();
     subwayMarkerRef.current = null;
     subwayEtaSpanRef.current = null;
+    for (const m of stationMarkersRef.current) m.remove();
+    stationMarkersRef.current = [];
     if (p.activeLayers.transit) {
       const { el, etaSpan } = createSubwayBadgeEl(
         p.subway,
@@ -4830,11 +4905,39 @@ export default function Map3D(props: Map3DProps) {
       lastSubwayBadgeMsRef.current = Date.now();
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        latestRef.current.onSelectSubway?.();
+        latestRef.current.onSelectSubway?.("안양");
       });
       subwayMarkerRef.current = new maplibregl.Marker({ element: el, anchor: "bottom" })
         .setLngLat([ANYANG_STATION.lng, ANYANG_STATION.lat])
         .addTo(map);
+
+      const otherStations: Array<{
+        query: string;
+        label: string;
+        lines: ("1" | "4")[];
+        lat: number;
+        lng: number;
+      }> = [
+        { query: "석수", label: "석수역", lines: ["1"], lat: 37.43454, lng: 126.90256 },
+        { query: "관악", label: "관악역", lines: ["1"], lat: 37.41912, lng: 126.90901 },
+        { query: "명학", label: "명학역", lines: ["1"], lat: 37.38598, lng: 126.93517 },
+        { query: "금정", label: "금정역", lines: ["1", "4"], lat: 37.37156, lng: 126.94383 },
+        { query: "범계", label: "범계역", lines: ["4"], lat: 37.38982, lng: 126.9507 },
+        { query: "평촌", label: "평촌역", lines: ["4"], lat: 37.39427, lng: 126.96387 },
+        { query: "인덕원", label: "인덕원역", lines: ["4"], lat: 37.40163, lng: 126.97697 },
+      ];
+      for (const st of otherStations) {
+        const pill = createRailStationPillEl(st.label, st.lines);
+        pill.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          latestRef.current.onSelectSubway?.(st.query);
+        });
+        stationMarkersRef.current.push(
+          new maplibregl.Marker({ element: pill, anchor: "bottom" })
+            .setLngLat([st.lng, st.lat])
+            .addTo(map),
+        );
+      }
     }
 
     // 3-11) 응급실 실시간 가용 병상 배지 마커 (소수 3~5곳이라 DOM 배지로 시인성 극대화)
@@ -4926,7 +5029,9 @@ export default function Map3D(props: Map3DProps) {
       "line1-track-line",
       "line4-track-casing",
       "line4-track-line",
+      "bus-routes-casing",
       "bus-routes-line",
+      "bus-routes-labels",
       "line1-stations-dots",
       "line1-stations-labels",
       "line4-stations-dots",
@@ -4951,7 +5056,8 @@ export default function Map3D(props: Map3DProps) {
     // 대중교통 레이어 활성 시 안양 관내 실측 버스 노선망을 카테고리별 색상으로 표시하고,
     // 특정 노선 추적 중에는 배경 노선 투명도를 낮춰 추적 노선이 또렷하게 부각되도록 한다.
     if (p.activeLayers.transit) {
-      const bgOpacity = p.trackedRoutePath?.length ? 0.16 : 0.42;
+      const bgOpacity = p.trackedRoutePath?.length ? 0.18 : 0.86;
+      const casingOpacity = p.trackedRoutePath?.length ? 0.22 : 0.88;
       const routeFeatures: GeoJSON.Feature[] = [];
       for (const [routeId, segs] of Object.entries(p.busPaths)) {
         if (!segs || segs.length === 0) continue;
@@ -4967,6 +5073,7 @@ export default function Map3D(props: Map3DProps) {
               routeName,
               color,
               opacity: bgOpacity,
+              casingOpacity,
             },
             geometry: {
               type: "LineString",

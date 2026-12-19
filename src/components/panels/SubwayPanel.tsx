@@ -153,9 +153,18 @@ export default function SubwayPanel({
   }, []);
   const activeCount = d?.trains?.length ?? (d ? d.up.length + d.down.length : 0);
   const missingKey = Boolean(!activeRes?.ok && activeRes?.notice?.includes("SEOUL_SUBWAY_KEY"));
-  const lineColor = selectedMeta.lineName === "1호선" ? "#0052A4" : "#00A5DE";
-  const upSub = selectedMeta.lineName === "1호선" ? "서울·구로 방면" : "과천·사당 방면";
-  const downSub = selectedMeta.lineName === "1호선" ? "금정·수원 방면" : "금정·오이도 방면";
+  const isTransfer = selectedMeta.lineName === "1·4호선";
+  const lineColor = selectedMeta.lineName === "4호선" ? "#00A5DE" : "#0052A4";
+  const upSub = isTransfer
+    ? "서울·사당 방면"
+    : selectedMeta.lineName === "1호선"
+      ? "서울·구로 방면"
+      : "과천·사당 방면";
+  const downSub = isTransfer
+    ? "수원·오이도 방면"
+    : selectedMeta.lineName === "1호선"
+      ? "금정·수원 방면"
+      : "금정·오이도 방면";
 
   return (
     <Section
@@ -181,7 +190,7 @@ export default function SubwayPanel({
       <div className="mb-2 flex flex-wrap gap-1">
         {ANYANG_STATIONS_LIST.map((st) => {
           const on = st.query === selectedQuery;
-          const badgeColor = st.lineName === "1호선" ? "#0052A4" : "#00A5DE";
+          const badgeColor = st.lineName === "4호선" ? "#00A5DE" : "#0052A4";
           return (
             <button
               key={st.query}
@@ -260,14 +269,14 @@ export default function SubwayPanel({
           <div className="grid grid-cols-2 gap-2">
             <DirectionCol
               title="▲ 상행"
-              sub={selectedMeta.lineName === "1호선" ? "서울·구로" : "사당·당고개"}
+              sub={isTransfer ? "서울·사당" : selectedMeta.lineName === "1호선" ? "서울·구로" : "사당·당고개"}
               items={d.up}
               nowMs={nowMs}
               shortName={selectedMeta.query}
             />
             <DirectionCol
               title="▼ 하행"
-              sub={selectedMeta.lineName === "1호선" ? "금정·수원" : "금정·오이도"}
+              sub={isTransfer ? "수원·오이도" : selectedMeta.lineName === "1호선" ? "금정·수원" : "금정·오이도"}
               items={d.down}
               nowMs={nowMs}
               shortName={selectedMeta.query}

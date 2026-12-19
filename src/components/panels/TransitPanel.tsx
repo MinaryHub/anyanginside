@@ -230,6 +230,15 @@ export default function TransitPanel({
               ? `OSM 실측 노선망${totalBusStops > 0 ? ` · 정류소 ${totalBusStops}곳 표시` : ""} · 노선을 누르면 지도에 경로를 강조합니다`
               : `안양 전 구역 실시간 운행 중${totalBusStops > 0 ? ` · 정류소 ${totalBusStops}곳 표시` : ""} · 노선을 누르면 경로와 위치를 추적합니다`}
           </p>
+          {useStaticCatalog && (
+            <div className="mb-2">
+              <Notice>
+                현재 실시간 위치 인증키(<code className="font-mono text-[10px]">GBIS_SERVICE_KEY</code>) 미등록 상태입니다.
+                안양시 실측 버스 노선망({catalogItems.length}개)·정류소({totalBusStops > 0 ? totalBusStops : 623}곳)를 우선 표시하며,
+                키 설정 시 움직이는 3D 버스와 실시간 도착시간이 활성화됩니다.
+              </Notice>
+            </div>
+          )}
           <div className="mb-2.5 flex flex-wrap gap-1">
             {(
               [

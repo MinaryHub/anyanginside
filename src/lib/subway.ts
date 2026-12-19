@@ -24,9 +24,10 @@ export const ANYANG_STATIONS_LIST = [
   { name: "관악역", query: "관악", lineName: "1호선", subwayId: "1001", lat: 37.41912, lng: 126.90901 },
   { name: "안양역", query: "안양", lineName: "1호선", subwayId: "1001", lat: 37.40067, lng: 126.92383 },
   { name: "명학역", query: "명학", lineName: "1호선", subwayId: "1001", lat: 37.38598, lng: 126.93517 },
-  { name: "인덕원역", query: "인덕원", lineName: "4호선", subwayId: "1004", lat: 37.40163, lng: 126.97697 },
-  { name: "평촌역", query: "평촌", lineName: "4호선", subwayId: "1004", lat: 37.39427, lng: 126.96387 },
+  { name: "금정역", query: "금정", lineName: "1·4호선", subwayId: "1001", lat: 37.37156, lng: 126.94383 },
   { name: "범계역", query: "범계", lineName: "4호선", subwayId: "1004", lat: 37.38982, lng: 126.9507 },
+  { name: "평촌역", query: "평촌", lineName: "4호선", subwayId: "1004", lat: 37.39427, lng: 126.96387 },
+  { name: "인덕원역", query: "인덕원", lineName: "4호선", subwayId: "1004", lat: 37.40163, lng: 126.97697 },
 ] as const;
 
 /** 안양 구간 및 전후 인접역 (경부선 북→남 순) */

@@ -367,6 +367,7 @@ export default function Dashboard({
 }
 
 const INFO_BUTTONS: { id: ModeId; label: string; title: string }[] = [
+  { id: "transit", label: "대중교통", title: "1·4호선 전철 · 안양시 버스 노선·정류소 · 도로소통" },
   { id: "news", label: "뉴스", title: "안양시 실시간 지역 뉴스" },
   { id: "life", label: "생활소식", title: "시정·행사 공지 · 쓰레기 배출 · 안양사랑페이" },
   { id: "dong", label: "안양 정보", title: "인구 · 31개 행정동 현황 · 생활 인프라 · 산업" },
@@ -466,11 +467,12 @@ function DashboardInner({
         setSheetOpen(false);
         setMode(null);
       } else {
+        if (id === "transit") enableFilter("transit");
         setMode(id);
         setSheetOpen(true);
       }
     },
-    [mode, sheetOpen],
+    [mode, sheetOpen, enableFilter],
   );
   /** 모바일 바텀시트 높이: 기본 'half' 로 지도와 목록을 함께 보고, 스와이프/탭으로 'full' 확장 */
   const [sheetSnap, setSheetSnap] = useState<"half" | "full">("half");
@@ -1388,9 +1390,51 @@ function DashboardInner({
     revealMap();
   }, [homeDong, revealMap]);
 
-  const toggleBusTrack = useCallback((rid: string, name: string) => {
-    setTracked((cur) => (cur?.id === rid ? null : { id: rid, name }));
-  }, []);
+  const mergedBusPathsRef = useRef<Record<string, RouteSegments>>(NO_PATHS);
+  const trackedRef = useRef(tracked);
+  useEffect(() => {
+    trackedRef.current = tracked;
+  }, [tracked]);
+  const toggleBusTrack = useCallback(
+    (rid: string, name: string) => {
+      if (trackedRef.current?.id === rid) {
+        setTracked(null);
+        return;
+      }
+      enableFilter("transit");
+      const segs = mergedBusPathsRef.current[rid];
+      if (segs && segs.length > 0) {
+        let minLat = Infinity;
+        let maxLat = -Infinity;
+        let minLng = Infinity;
+        let maxLng = -Infinity;
+        for (const seg of segs) {
+          for (const [lat, lng] of seg) {
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+            if (lng < minLng) minLng = lng;
+            if (lng > maxLng) maxLng = lng;
+          }
+        }
+        if (
+          Number.isFinite(minLat) &&
+          Number.isFinite(maxLat) &&
+          Number.isFinite(minLng) &&
+          Number.isFinite(maxLng)
+        ) {
+          const pad = 0.004;
+          setFitBounds({
+            minLat: minLat - pad,
+            maxLat: maxLat + pad,
+            minLng: minLng - pad,
+            maxLng: maxLng + pad,
+          });
+        }
+      }
+      setTracked({ id: rid, name });
+    },
+    [enableFilter],
+  );
 
   const toggleBusAlert = useCallback(
     (stop: BusStop, routeId: string, routeName: string, predictSec: number) => {
@@ -1550,6 +1594,8 @@ function DashboardInner({
       return (await res.json()) as { routes?: Record<string, RouteSegments> };
     },
     {
+      fallbackData: initialTransit?.busRoutes ? { routes: initialTransit.busRoutes } : undefined,
+      revalidateOnMount: !initialTransit?.busRoutes,
       revalidateOnFocus: false,
       revalidateIfStale: false,
       dedupingInterval: 24 * 60 * 60_000,
@@ -1559,7 +1605,7 @@ function DashboardInner({
 
   const missingRouteIds = useMemo(() => {
     if (!staticPathsReady) return "";
-    const catalog = staticBusRoutePaths.data?.routes;
+    const catalog = staticBusRoutePaths.data?.routes ?? initialTransit?.busRoutes;
     const active = effectiveBusRoutes.filter((r) => r.positions.length > 0);
     const ids = new Set<string>();
     for (const r of active) {
@@ -1567,7 +1613,7 @@ function DashboardInner({
     }
     if (tracked?.id && !catalog?.[tracked.id]?.length) ids.add(tracked.id);
     return [...ids].sort().slice(0, 120).join(",");
-  }, [staticPathsReady, staticBusRoutePaths.data, tracked, effectiveBusRoutes]);
+  }, [staticPathsReady, staticBusRoutePaths.data, initialTransit?.busRoutes, tracked, effectiveBusRoutes]);
 
   const busRoutePaths = useSWR<ApiEnvelope<{ paths: Record<string, RouteSegments> }>>(
     missingRouteIds ? `/api/bus-route?routeIds=${missingRouteIds}` : null,
@@ -1581,13 +1627,16 @@ function DashboardInner({
   );
 
   const mergedBusPaths = useMemo<Record<string, RouteSegments>>(() => {
-    const base = staticBusRoutePaths.data?.routes;
+    const base = staticBusRoutePaths.data?.routes ?? initialTransit?.busRoutes;
     const extra = busRoutePaths.data?.data.paths;
     if (!base && !extra) return NO_PATHS;
     if (!extra || Object.keys(extra).length === 0) return base ?? NO_PATHS;
     if (!base) return extra;
     return { ...base, ...extra };
-  }, [staticBusRoutePaths.data, busRoutePaths.data]);
+  }, [staticBusRoutePaths.data, initialTransit?.busRoutes, busRoutePaths.data]);
+  useEffect(() => {
+    mergedBusPathsRef.current = mergedBusPaths;
+  }, [mergedBusPaths]);
 
   // 버스 번호를 눌러 경로를 볼 때도 다른 버스를 모두 유지하고, 해당 노선의 최신 스냅샷만 부드럽게 병합한다
   const mapBusPositions = useMemo(() => {
@@ -2172,9 +2221,10 @@ function DashboardInner({
             onSelectFactory={selectFactory}
             onSelectDong={(name) => toggleDong({ name })}
             onSelectSubway={(stationQuery) => {
-              if (stationQuery && stationQuery !== "금정") {
+              if (stationQuery) {
                 setSelectedSubwayStation(stationQuery);
               }
+              enableFilter("transit");
               setMode("transit");
               setSheetOpen(true);
             }}

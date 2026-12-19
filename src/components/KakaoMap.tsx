@@ -24,6 +24,8 @@ import {
   resolveObservedAtMs,
   updateBusSpeedEma,
 } from "@/lib/busCalibration";
+import { LINE1_TRACK, LINE4_TRACK } from "@/lib/transit3d";
+import { ANYANG_BUS_ROUTES } from "@/lib/anyangTransitData";
 import type { Cctv } from "@/lib/cctvTypes";
 import type {
   Place,
@@ -535,6 +537,8 @@ export default function KakaoMap({
   const dongRef = useRef<kakao.maps.Polygon[]>([]);
   /** 좇고 있는 버스 노선 경로선 (흰 외곽선 + 파란 본선) */
   const trackedRouteRef = useRef<kakao.maps.Polyline[]>([]);
+  /** 2D 배경 대중교통 선 (1호선 · 4호선 · 안양시 버스 노선망) */
+  const transitBgLinesRef = useRef<kakao.maps.Polyline[]>([]);
   /** 소통정보 선. 45초마다 색만 바뀌므로 마커와 같은 방식으로 재사용한다. */
   const roadLines = useRef(
     new Map<string, { line: kakao.maps.Polyline; level: TrafficLevel }>(),
@@ -886,6 +890,58 @@ export default function KakaoMap({
     poly.setMap(map);
     dongRef.current.push(poly);
   }, [ready, activeDong]);
+
+  // 2D 배경 대중교통 선 (안양시 실측 버스 노선망 · 1호선 · 4호선)
+  useEffect(() => {
+    if (!ready || !mapRef.current) return;
+    const map = mapRef.current;
+    transitBgLinesRef.current.forEach((p) => p.setMap(null));
+    transitBgLinesRef.current = [];
+    if (busStops.length === 0) return;
+
+    const metaMap = new Map(ANYANG_BUS_ROUTES.map((r) => [r.id, r]));
+    const catColor: Record<string, string> = {
+      city: "#1c7ed6",
+      village: "#16a34a",
+      express: "#dc2626",
+      airport: "#d97706",
+    };
+
+    for (const [routeId, segs] of Object.entries(busPaths)) {
+      const meta = metaMap.get(routeId);
+      const color = meta ? (catColor[meta.category] ?? "#1c7ed6") : "#1c7ed6";
+      for (const chunk of segs) {
+        if (chunk.length < 2) continue;
+        const line = new window.kakao.maps.Polyline({
+          path: chunk.map(([lat, lng]) => new window.kakao.maps.LatLng(lat, lng)),
+          strokeWeight: 3,
+          strokeColor: color,
+          strokeOpacity: 0.62,
+          strokeStyle: "solid",
+          zIndex: 8,
+        });
+        line.setMap(map);
+        transitBgLinesRef.current.push(line);
+      }
+    }
+
+    const railTracks: Array<{ pts: LatLng[]; color: string }> = [
+      { pts: LINE1_TRACK, color: "#0052a4" },
+      { pts: LINE4_TRACK, color: "#00a5de" },
+    ];
+    for (const tr of railTracks) {
+      const line = new window.kakao.maps.Polyline({
+        path: tr.pts.map(([lat, lng]) => new window.kakao.maps.LatLng(lat, lng)),
+        strokeWeight: 4.5,
+        strokeColor: tr.color,
+        strokeOpacity: 0.9,
+        strokeStyle: "solid",
+        zIndex: 12,
+      });
+      line.setMap(map);
+      transitBgLinesRef.current.push(line);
+    }
+  }, [ready, busStops.length, busPaths]);
 
   /**
    * 도로 소통상태.
@@ -1678,6 +1734,8 @@ export default function KakaoMap({
       dongRef.current = [];
       trackedRouteRef.current.forEach((p) => p.setMap(null));
       trackedRouteRef.current = [];
+      transitBgLinesRef.current.forEach((p) => p.setMap(null));
+      transitBgLinesRef.current = [];
       mapRef.current = null;
     };
   }, []);
