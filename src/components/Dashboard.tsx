@@ -423,9 +423,11 @@ function DashboardInner({
   >(null);
   const [activeDong, setActiveDong] = useState<string | null>(initial.dong);
   const [mapEngine, setMapEngine] = useState<MapEngineMode>("3d");
-  /** 카테고리 다중 선택 필터 (안양9경·선도지구는 기본 꺼짐, 개별 필터를 자유롭게 끄고 켤 수 있다). */
+  /** 카테고리 다중 선택 필터 (도로 혼잡 방지를 위해 안양9경·선도지구·미래철도·등산로는 기본 꺼짐). */
   const [activeFilters, setActiveFilters] = useState<MapFilterId[]>(() =>
-    ALL_MAP_FILTER_IDS.filter((id) => id !== "anyang9" && id !== "redev"),
+    ALL_MAP_FILTER_IDS.filter(
+      (id) => id !== "anyang9" && id !== "redev" && id !== "futureRail" && id !== "trails",
+    ),
   );
   const enableFilter = useCallback((id: MapFilterId) => {
     setActiveFilters((cur) => (cur.includes(id) ? cur : [...cur, id]));

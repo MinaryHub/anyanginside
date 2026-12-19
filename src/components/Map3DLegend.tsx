@@ -69,7 +69,6 @@ export default function Map3DLegend({
       title: "안양 비전 · 스마트 행복도시",
       items: [
         { color: "#10b981", label: "안양천·학의천 국가정원", shape: "bar" },
-        { color: "#0284c7", label: "만안·동안 혁신축", shape: "bar" },
         { color: "#6366f1", label: "박달 스마트시티", shape: "dot" },
         { color: "#06b6d4", label: "인덕원 4중역세권", shape: "dot" },
         { color: "#f59e0b", label: "청년·문화축", shape: "dot" },

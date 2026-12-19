@@ -75,7 +75,6 @@ import {
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
 } from "@/lib/anyangSpecial";
-import { ANYANG_BUS_ROUTES } from "@/lib/anyangTransitData";
 import { SubwayTrackSync } from "@/lib/subwaySync";
 import { buildDataPillarsGeoJSON } from "@/lib/data3d";
 import { industryGroup } from "@/lib/factories";
@@ -171,13 +170,6 @@ import type {
 } from "@/lib/types";
 
 const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
-const BUS_ROUTE_META_MAP = new Map(ANYANG_BUS_ROUTES.map((r) => [r.id, r]));
-const BUS_ROUTE_CAT_COLOR: Record<string, string> = {
-  city: "#1c7ed6",
-  village: "#16a34a",
-  express: "#dc2626",
-  airport: "#d97706",
-};
 const TERRARIUM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 const STYLE_LS_KEY = "anyang:ofm-liberty-style:v1";
 const STYLE_LS_TTL_MS = 24 * 60 * 60_000;
@@ -2687,7 +2679,7 @@ export default function Map3D(props: Map3DProps) {
               id: "vision-axis-glow",
               type: "line",
               source: "vision-axis-src",
-              layout: { visibility: initVisionVis, "line-cap": "round", "line-join": "round" },
+              layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
               paint: {
                 "line-color": "#38bdf8",
                 "line-width": ["interpolate", ["linear"], ["zoom"], 11, 8, 16, 14],
@@ -2702,7 +2694,7 @@ export default function Map3D(props: Map3DProps) {
               id: "vision-axis-line",
               type: "line",
               source: "vision-axis-src",
-              layout: { visibility: initVisionVis, "line-cap": "butt", "line-join": "round" },
+              layout: { visibility: "none", "line-cap": "butt", "line-join": "round" },
               paint: {
                 "line-color": "#0284c7",
                 "line-dasharray": [2.6, 1.8],
@@ -2741,14 +2733,14 @@ export default function Map3D(props: Map3DProps) {
             beforeBuildings,
           );
 
-          // ── 대중교통 실측 노선망 (교통상황·비전 채움 위에 배치해 항상 또렷하게 시인) ──
+          // ── 대중교통 실측 노선망 (기본 숨김 — 도로 위에는 교통혼잡도만 표시, 개별 버스 추적 시 tracked-route 로 표시) ──
           map.addLayer(
             {
               id: "bus-routes-casing",
               type: "line",
               source: "bus-routes-src",
               layout: {
-                visibility: initTransitVis,
+                visibility: "none",
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -2766,7 +2758,7 @@ export default function Map3D(props: Map3DProps) {
               type: "line",
               source: "bus-routes-src",
               layout: {
-                visibility: initTransitVis,
+                visibility: "none",
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -2779,7 +2771,9 @@ export default function Map3D(props: Map3DProps) {
             beforeBuildings,
           );
 
-          // ── 수도권 1호선(경부선) · 4호선(과천선) 실측 선로 ──
+          // ── 수도권 1호선(경부선 지상 전용철도) · 4호선(과천선 지하 — X-Ray 투시 시에만 표시) 실측 선로 ──
+          const initLine4TrackVis =
+            initTransitVis === "visible" && initSv.railXray ? "visible" : "none";
           map.addLayer(
             {
               id: "line1-track-casing",
@@ -2822,7 +2816,7 @@ export default function Map3D(props: Map3DProps) {
               type: "line",
               source: "line4-track-src",
               layout: {
-                visibility: initTransitVis,
+                visibility: initLine4TrackVis,
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -2840,7 +2834,7 @@ export default function Map3D(props: Map3DProps) {
               type: "line",
               source: "line4-track-src",
               layout: {
-                visibility: initTransitVis,
+                visibility: initLine4TrackVis,
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -3952,7 +3946,6 @@ export default function Map3D(props: Map3DProps) {
             "factories-clusters",
             "future-rail-line",
             "trails-line",
-            "bus-routes-line",
             "safe-home-line",
             "redev-districts-fill",
           ];
@@ -5720,10 +5713,6 @@ export default function Map3D(props: Map3DProps) {
     for (const lid of [
       "line1-track-casing",
       "line1-track-line",
-      "line4-track-casing",
-      "line4-track-line",
-      "bus-routes-casing",
-      "bus-routes-line",
       "line1-stations-dots",
       "line1-stations-labels",
       "line4-stations-dots",
@@ -5733,6 +5722,16 @@ export default function Map3D(props: Map3DProps) {
       "stops-labels",
     ]) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", transitVis);
+    }
+    const line4TrackVis =
+      p.activeLayers.transit && (p.specialVisual ?? DEFAULT_SPECIAL_VISUAL).railXray
+        ? "visible"
+        : "none";
+    for (const lid of ["line4-track-casing", "line4-track-line"]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", line4TrackVis);
+    }
+    for (const lid of ["bus-routes-casing", "bus-routes-line"]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", "none");
     }
 
     const flightsVis = p.activeLayers.flights ? "visible" : "none";
@@ -5745,40 +5744,9 @@ export default function Map3D(props: Map3DProps) {
       if (src) src.setData(data);
     };
 
-    // 대중교통 레이어 활성 시 안양 관내 실측 버스 노선망을 카테고리별 색상으로 표시하고,
-    // 특정 노선 추적 중에는 배경 노선 투명도를 낮춰 추적 노선이 또렷하게 부각되도록 한다.
-    if (p.activeLayers.transit) {
-      const hasLiveBuses = p.busPositions.some((r) => r.positions.length > 0);
-      const bgOpacity = p.trackedRoutePath?.length ? 0.16 : hasLiveBuses ? 0.46 : 0.78;
-      const casingOpacity = p.trackedRoutePath?.length ? 0.2 : hasLiveBuses ? 0.56 : 0.82;
-      const routeFeatures: GeoJSON.Feature[] = [];
-      for (const [routeId, segs] of Object.entries(p.busPaths)) {
-        if (!segs || segs.length === 0) continue;
-        const meta = BUS_ROUTE_META_MAP.get(routeId);
-        const color = meta ? (BUS_ROUTE_CAT_COLOR[meta.category] ?? "#1c7ed6") : "#1c7ed6";
-        const routeName = meta?.name ?? routeId.replace(/^osm-bus:/, "");
-        for (const chunk of segs) {
-          if (chunk.length < 2) continue;
-          routeFeatures.push({
-            type: "Feature",
-            properties: {
-              routeId,
-              routeName,
-              color,
-              opacity: bgOpacity,
-              casingOpacity,
-            },
-            geometry: {
-              type: "LineString",
-              coordinates: chunk.map(([lat, lng]) => [lng, lat]),
-            },
-          });
-        }
-      }
-      setSrc("bus-routes-src", { type: "FeatureCollection", features: routeFeatures });
-    } else {
-      setSrc("bus-routes-src", emptyFC());
-    }
+    // 도로 위에는 교통혼잡도만 표시되도록 전체 버스 노선망은 비워 둔다.
+    // (개별 버스/노선 선택 시 tracked-route-src 로 단일 경로만 표시)
+    setSrc("bus-routes-src", emptyFC());
 
     /** 1회 폴링 누락(허브 간 공백 등) 시 급작스러운 점멸을 막는 관성 유예 (ms) */
     const GRACE_COAST_MS = 24_000;
@@ -6439,8 +6407,6 @@ export default function Map3D(props: Map3DProps) {
       "vision-eco-glow",
       "vision-eco-line",
       "vision-eco-shimmer",
-      "vision-axis-glow",
-      "vision-axis-line",
       "vision-zone-fill",
       "vision-zone-ring",
       "vision-beacons-3d",
@@ -6448,6 +6414,9 @@ export default function Map3D(props: Map3DProps) {
       "vision-hubs-labels",
     ]) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", visionVis);
+    }
+    for (const lid of ["vision-axis-glow", "vision-axis-line"]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", "none");
     }
 
     const sv = specialVisual ?? DEFAULT_SPECIAL_VISUAL;
@@ -6457,6 +6426,7 @@ export default function Map3D(props: Map3DProps) {
         if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", vis);
       }
     };
+    setVis(["line4-track-casing", "line4-track-line"], activeLayers.transit && sv.railXray);
     setVis(["district-contrast-fill", "district-contrast-line"], sv.districtContrast);
     setVis(["rail-underground-park-glow", "rail-underground-park-core"], sv.railUnderground);
     setVis(["indeogwon-quad-rings", "indeogwon-quad-label"], sv.railXray || activeLayers.futureRail);
@@ -6544,6 +6514,7 @@ export default function Map3D(props: Map3DProps) {
     }
   }, [
     mapReady,
+    activeLayers.transit,
     activeLayers.futureRail,
     activeLayers.trails,
     activeLayers.vision,
