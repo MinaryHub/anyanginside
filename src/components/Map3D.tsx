@@ -2895,26 +2895,6 @@ export default function Map3D(props: Map3DProps) {
               "text-halo-width": 2.0,
             },
           });
-          map.addLayer({
-            id: "bus-routes-labels",
-            type: "symbol",
-            source: "bus-routes-src",
-            minzoom: 13.2,
-            layout: {
-              visibility: initTransitVis,
-              "symbol-placement": "line",
-              "symbol-spacing": 340,
-              "text-field": ["concat", ["get", "routeName"], "번"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 13.2, 10, 15.5, 11.5],
-              "text-font": ["Noto Sans Regular"],
-              "text-max-angle": 35,
-            },
-            paint: {
-              "text-color": ["coalesce", ["get", "color"], "#1c7ed6"],
-              "text-halo-color": "rgba(255,255,255,0.96)",
-              "text-halo-width": 2.2,
-            },
-          });
 
           // ── 카테고리 장소 핀 (음식점·카페·병원·관공서·학교·마트: 3D 건물 위 고해상도 RGBA 심볼 핀) ──
           // 멀리서는 수백 개 핀이 지도를 덮는다. 장소는 하나도 빼지 않되 무게를 줌에 따라 나눈다.
@@ -3474,7 +3454,6 @@ export default function Map3D(props: Map3DProps) {
             "factories-clusters",
             "future-rail-line",
             "trails-line",
-            "bus-routes-labels",
             "bus-routes-line",
           ];
           const priorityRank = new Map<string, number>(
@@ -3710,7 +3689,7 @@ export default function Map3D(props: Map3DProps) {
                 subtitle: `${isLine4 ? "4호선(과천선)" : "1호선(경부선)"} · 클릭해 역 정보 보기`,
                 accent: isLine4 ? "#00a5de" : "#0052a4",
               });
-            } else if (lid === "bus-routes-line" || lid === "bus-routes-labels") {
+            } else if (lid === "bus-routes-line") {
               setHoverTip({
                 x,
                 y,
@@ -3881,7 +3860,7 @@ export default function Map3D(props: Map3DProps) {
               return;
             }
 
-            if (lid === "bus-routes-line" || lid === "bus-routes-labels") {
+            if (lid === "bus-routes-line") {
               if (typeof propsObj.routeId === "string") {
                 p.onSelectBus?.(propsObj.routeId, String(propsObj.routeName ?? ""));
               }
@@ -5077,7 +5056,6 @@ export default function Map3D(props: Map3DProps) {
       "line4-track-line",
       "bus-routes-casing",
       "bus-routes-line",
-      "bus-routes-labels",
       "line1-stations-dots",
       "line1-stations-labels",
       "line4-stations-dots",

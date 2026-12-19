@@ -14,12 +14,12 @@ export default function Logo({
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-[2px] shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-black/5 dark:ring-white/15 ${className ?? ""}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-[3px] shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-black/5 dark:ring-white/15 ${className ?? ""}`}
       style={{ width: size, height: size }}
     >
       <Image
-        src="/logo.png"
-        alt="안양 인사이드"
+        src="/anyang-logo.svg"
+        alt="안양시 로고 · 안양 인사이드"
         width={size}
         height={size}
         unoptimized
