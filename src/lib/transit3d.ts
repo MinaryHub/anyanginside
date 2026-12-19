@@ -297,12 +297,19 @@ export function appendBus3D(
   compact = false,
   shadowVec?: { eastPerM: number; northPerM: number },
 ): void {
-  const s = Math.max(1.0, Math.min(5.6, zoomScale));
-  const L = (compact ? 15.5 : 16.5) * s;
-  const W = (compact ? 5.8 : 6.2) * s;
-  const H = 1.35 * s;
+  const s = Math.max(0.8, Math.min(2.8, zoomScale));
+  const L = (compact ? 11.2 : 11.8) * s;
+  const W = (compact ? 3.1 : 3.4) * s;
+  const H = 0.95 * s;
   const bodyColor = busBodyColor(b.routeName, b.crowded, b.category);
   const headingRounded = Math.round(((b.heading % 360) + 360) % 360);
+
+  // 한국 도로 우측통행 규격: 진행 방향 오른쪽(+) 차선으로 이동시켜 교행 버스 겹침을 방지한다.
+  // (그림자·차체·전조등·지붕 포드·화살촉·라벨을 동일 차선 기준 좌표로 함께 이동)
+  const laneOffsetM = Math.max(3.6, W * 0.92 + 1.2);
+  const hRad = (b.heading * Math.PI) / 180;
+  const busLat = b.lat + (-laneOffsetM * Math.sin(hRad)) / METERS_PER_LAT;
+  const busLng = b.lng + (laneOffsetM * Math.cos(hRad)) / METERS_PER_LNG;
 
   const meta = {
     kind: "bus",
@@ -314,20 +321,19 @@ export function appendBus3D(
   };
 
   // 1) 태양 위치 기반 노면 그림자 (방위각·고도에 맞춰 차체 진행/측면 축으로 투영)
-  let shForward = -0.5 * s;
-  let shRight = 0.8 * s;
-  let shLen = L * 1.1;
-  let shWid = W * 1.22;
+  let shForward = -0.35 * s;
+  let shRight = 0.55 * s;
+  let shLen = L * 1.08;
+  let shWid = W * 1.18;
   if (shadowVec) {
     const mag = Math.hypot(shadowVec.eastPerM, shadowVec.northPerM);
     if (mag >= 0.05) {
       const busH = 5.5 * H;
-      const castLen = Math.min(12 * s, busH * mag);
+      const castLen = Math.min(9 * s, busH * mag);
       const eastOff = (shadowVec.eastPerM / mag) * castLen;
       const northOff = (shadowVec.northPerM / mag) * castLen;
-      const rad = (b.heading * Math.PI) / 180;
-      const sinH = Math.sin(rad);
-      const cosH = Math.cos(rad);
+      const sinH = Math.sin(hRad);
+      const cosH = Math.cos(hRad);
       const projF = eastOff * sinH + northOff * cosH;
       const projR = eastOff * cosH - northOff * sinH;
       shForward = projF * 0.52;
@@ -341,7 +347,7 @@ export function appendBus3D(
     properties: meta,
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, shLen, shWid, shForward, shRight)],
+      coordinates: [orientedBoxRing(busLat, busLng, b.heading, shLen, shWid, shForward, shRight)],
     },
   });
 
@@ -351,7 +357,7 @@ export function appendBus3D(
     properties: { ...meta, color: "#0f172a", base: 0.15, height: 1.45 * H },
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.96, W * 0.95)],
+      coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.96, W * 0.95)],
     },
   });
 
@@ -361,7 +367,7 @@ export function appendBus3D(
     properties: { ...meta, color: bodyColor, base: 1.15 * H, height: 5.05 * H },
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L, W)],
+      coordinates: [orientedBoxRing(busLat, busLng, b.heading, L, W)],
     },
   });
 
@@ -372,7 +378,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#0f172a", base: 2.55 * H, height: 4.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.9, W * 1.05, L * 0.04, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.9, W * 1.05, L * 0.04, 0)],
       },
     });
     // 전면 LED 헤드라이트 바
@@ -381,7 +387,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#fef08a", base: 1.4 * H, height: 2.25 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.08, W * 0.92, L * 0.49, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.08, W * 0.92, L * 0.49, 0)],
       },
     });
     // 후면 테일램프 바
@@ -390,7 +396,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#ef4444", base: 1.45 * H, height: 2.2 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.07, W * 0.9, -L * 0.49, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.07, W * 0.9, -L * 0.49, 0)],
       },
     });
   } else {
@@ -400,7 +406,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#0f172a", base: 2.55 * H, height: 4.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.86, W * 1.04, L * 0.05, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.86, W * 1.04, L * 0.05, 0)],
       },
     });
     batch.extrusions.push({
@@ -408,7 +414,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#fef08a", base: 1.45 * H, height: 2.2 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.08, W * 0.88, L * 0.49, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.08, W * 0.88, L * 0.49, 0)],
       },
     });
   }
@@ -419,7 +425,7 @@ export function appendBus3D(
     properties: { ...meta, color: "#ffffff", base: 5.05 * H, height: 5.5 * H },
     geometry: {
       type: "Polygon",
-      coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.94, W * 0.92)],
+      coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.94, W * 0.92)],
     },
   });
 
@@ -430,7 +436,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#f8fafc", base: 5.5 * H, height: 6.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.34, W * 0.68, L * 0.16, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.34, W * 0.68, L * 0.16, 0)],
       },
     });
     batch.extrusions.push({
@@ -438,7 +444,7 @@ export function appendBus3D(
       properties: { ...meta, color: "#e2e8f0", base: 5.5 * H, height: 6.35 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.28, W * 0.64, -L * 0.24, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.28, W * 0.64, -L * 0.24, 0)],
       },
     });
   } else {
@@ -447,24 +453,24 @@ export function appendBus3D(
       properties: { ...meta, color: "#e2e8f0", base: 5.5 * H, height: 6.45 * H },
       geometry: {
         type: "Polygon",
-        coordinates: [orientedBoxRing(b.lat, b.lng, b.heading, L * 0.52, W * 0.66, -L * 0.04, 0)],
+        coordinates: [orientedBoxRing(busLat, busLng, b.heading, L * 0.52, W * 0.66, -L * 0.04, 0)],
       },
     });
   }
 
-  // 7) 전면 진행 방향 미니 화살촉 (버스 전면에 은은하게 얹히는 저고도 심플 포인터)
+  // 7) 전면 진행 방향 미니 화살촉 (앞차와 겹치지 않도록 컴팩트하게 배치)
   batch.extrusions.push({
     type: "Feature",
     properties: { ...meta, color: bodyColor, base: 0.2 * H, height: 0.95 * H },
     geometry: {
       type: "Polygon",
       coordinates: [
-        orientedChevronRing(b.lat, b.lng, b.heading, L * 0.92, L * 0.58, L * 0.66, W * 0.36),
+        orientedChevronRing(busLat, busLng, b.heading, L * 0.78, L * 0.54, L * 0.6, W * 0.32),
       ],
     },
   });
 
-  // 7) 상단 노선번호 라벨 (OpenFreeMap Noto Sans 폰트에 없는 이모지 제외해 404 방지)
+  // 8) 상단 노선번호 라벨 (OpenFreeMap Noto Sans 폰트에 없는 이모지 제외해 404 방지)
   batch.labels.push({
     type: "Feature",
     properties: {
@@ -472,7 +478,7 @@ export function appendBus3D(
       label: !compact && b.lowPlate ? `${b.routeName} 저상` : b.routeName,
       bg: bodyColor,
     },
-    geometry: { type: "Point", coordinates: [b.lng, b.lat] },
+    geometry: { type: "Point", coordinates: [busLng, busLat] },
   });
 }
 

@@ -5357,7 +5357,7 @@ export default function Map3D(props: Map3DProps) {
 
       if (cur.activeLayers.transit) {
         const z = m.getZoom();
-        const busZoomScale = Math.max(1.15, Math.min(5.6, Math.pow(2, 15.8 - z) * 1.05));
+        const busZoomScale = Math.max(0.85, Math.min(2.8, Math.pow(2, 14.9 - z) * 0.92));
         const trainZoomScale = Math.max(0.95, Math.min(3.4, Math.pow(2, 15.6 - z) * 0.95));
         const compactFleet = marks.size > 60 && z < 13.8;
         const trafficGrid = trafficGridRef.current;
