@@ -3808,8 +3808,8 @@ export default function Map3D(props: Map3DProps) {
             layout: {
               "text-field": ["get", "label"],
               "text-font": ["Noto Sans Regular"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 14.5, 11.5],
-              "text-offset": [0, -2.0],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 14.5, 12.5],
+              "text-offset": [0, -2.5],
               "text-anchor": "bottom",
               "text-padding": 2,
               "text-allow-overlap": false,

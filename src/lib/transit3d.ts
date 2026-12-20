@@ -378,7 +378,7 @@ export function appendBus3D(
   compact = false,
   shadowVec?: { eastPerM: number; northPerM: number },
 ): void {
-  const s = Math.max(0.8, Math.min(2.8, zoomScale));
+  const s = Math.max(0.8, Math.min(2.8, zoomScale)) * 1.5;
   const L = (compact ? 11.2 : 11.8) * s;
   const W = (compact ? 3.1 : 3.4) * s;
   const H = 0.95 * s;
@@ -387,7 +387,7 @@ export function appendBus3D(
 
   // 한국 도로 우측통행 규격: 진행 방향 오른쪽(+) 차선으로 이동시켜 교행 버스 겹침을 방지한다.
   // (그림자·차체·전조등·지붕 포드·화살촉·라벨을 동일 차선 기준 좌표로 함께 이동)
-  const laneOffsetM = Math.max(3.6, W * 0.92 + 1.2);
+  const laneOffsetM = Math.max(4.2, W * 0.68 + 1.1);
   const hRad = (b.heading * Math.PI) / 180;
   const busLat = b.lat + (-laneOffsetM * Math.sin(hRad)) / METERS_PER_LAT;
   const busLng = b.lng + (laneOffsetM * Math.cos(hRad)) / METERS_PER_LNG;
@@ -583,14 +583,14 @@ function renderTrainCars3D(
 ): void {
   if (synced.length === 0) return;
 
-  const s = Math.max(0.85, Math.min(3.2, zoomScale));
+  const s = Math.max(0.85, Math.min(3.2, zoomScale)) * 1.5;
   const carL = 19.2 * s;
   const carW = 4.9 * s;
   const carGap = 21.2 * s;
   const H = 1.15 * s;
 
   // 한국 철도 좌측통행: 진행 방향 왼쪽(-)으로 복선 오프셋 배치
-  const trackOffsetM = -Math.max(3.6, carW * 0.66);
+  const trackOffsetM = -Math.max(4.5, carW * 0.66);
 
   for (const t of synced) {
     const isUp = t.direction === "up";
