@@ -80,9 +80,21 @@ export default function VisitTracker() {
       headers: { "Content-Type": "application/json" },
       body: payload,
       keepalive: true,
-    }).catch(() => {
-      /* 통계 때문에 사용자 화면이 흔들릴 이유는 없다 */
-    });
+    })
+      .then((r) => (r.ok && r.status !== 204 ? (r.json() as Promise<unknown>) : null))
+      .then((data) => {
+        if (
+          data &&
+          typeof data === "object" &&
+          typeof (data as { today?: unknown }).today === "number" &&
+          typeof (data as { total?: unknown }).total === "number"
+        ) {
+          window.dispatchEvent(new CustomEvent("anyang:visit-count", { detail: data }));
+        }
+      })
+      .catch(() => {
+        /* 통계 때문에 사용자 화면이 흔들릴 이유는 없다 */
+      });
   }, [pathname, mode]);
 
   return null;

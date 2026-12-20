@@ -47,11 +47,54 @@ const NO_CONTENT = { status: 204, headers: { "Cache-Control": "no-store" } } as 
  * 표가 커질수록 느려지므로 인스턴스마다 1분 묶어 둔다.
  */
 type VisitorCount = { today: number; total: number };
-/** 집계를 시작하기 전까지의 누적 방문자 — 누적 값은 이 수부터 센다 */
-const TOTAL_BASELINE = 2861;
+/** 안양 인사이드 자체 누적 기준치 (의왕 템플릿 값 제거) */
+const TOTAL_BASELINE = 0;
 const COUNT_TTL_MS = 60_000;
 let countCache: { at: number; value: VisitorCount } | null = null;
 let counting: Promise<VisitorCount | null> | null = null;
+
+/** DB(DATABASE_URL) 미설정 시 사용하는 인스턴스 내 경량 메모리 집계 (한국 시각 자정 기준 일자 롤오버) */
+const MEM_TODAY_CAP = 20_000;
+const MEM_TOTAL_CAP = 50_000;
+let memDayKey = "";
+const memTodayVisitors = new Set<string>();
+const memTotalVisitors = new Set<string>();
+let memTotalOverflow = 0;
+
+function currentKstDayKey(): string {
+  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+}
+
+function rollMemDayIfNeeded(): void {
+  const today = currentKstDayKey();
+  if (memDayKey !== today) {
+    memDayKey = today;
+    memTodayVisitors.clear();
+  }
+}
+
+function getMemoryCount(): VisitorCount {
+  rollMemDayIfNeeded();
+  return {
+    today: memTodayVisitors.size,
+    total: TOTAL_BASELINE + memTotalVisitors.size + memTotalOverflow,
+  };
+}
+
+function recordMemoryVisit(visitorId: string): VisitorCount {
+  rollMemDayIfNeeded();
+  if (memTodayVisitors.size < MEM_TODAY_CAP || memTodayVisitors.has(visitorId)) {
+    memTodayVisitors.add(visitorId);
+  }
+  if (!memTotalVisitors.has(visitorId)) {
+    if (memTotalVisitors.size < MEM_TOTAL_CAP) {
+      memTotalVisitors.add(visitorId);
+    } else {
+      memTotalOverflow += 1;
+    }
+  }
+  return getMemoryCount();
+}
 
 async function countVisitors(): Promise<VisitorCount | null> {
   try {
@@ -78,9 +121,11 @@ async function countVisitors(): Promise<VisitorCount | null> {
 }
 
 export async function GET() {
-  const headers = { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" };
-  if (!hasDb()) return Response.json(null, { headers });
+  if (!hasDb()) {
+    return Response.json(getMemoryCount(), { headers: { "Cache-Control": "no-store" } });
+  }
 
+  const headers = { "Cache-Control": "public, max-age=30, stale-while-revalidate=120" };
   if (countCache && Date.now() - countCache.at < COUNT_TTL_MS) {
     return Response.json(countCache.value, { headers });
   }
@@ -94,13 +139,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  // 통계 때문에 사용자 화면이 멈추면 안 된다. 어떤 실패도 조용히 넘긴다.
-  if (!hasDb()) return new Response(null, NO_CONTENT);
-
   const ua = req.headers.get("user-agent") ?? "";
   if (BOT.test(ua)) return new Response(null, NO_CONTENT);
 
-  // 타 출처에서의 직접 DB 쓰기 남용을 막는다
+  // 타 출처에서의 직접 쓰기 남용을 막는다
   const selfHost = requestHost(req);
   const origin = req.headers.get("origin");
   if (origin && selfHost) {
@@ -130,8 +172,19 @@ export async function POST(req: Request) {
 
   const mode = clamp(body.mode, 20);
   const throttleKey = `${visitorId}|${path}|${mode ?? ""}`;
-  if (recentVisits.get(throttleKey)) return new Response(null, NO_CONTENT);
-  recentVisits.set(throttleKey, 1);
+  const throttled = Boolean(recentVisits.get(throttleKey));
+  if (!throttled) recentVisits.set(throttleKey, 1);
+
+  if (!hasDb()) {
+    const count = throttled ? getMemoryCount() : recordMemoryVisit(visitorId);
+    return Response.json(count, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (throttled) {
+    return Response.json(countCache?.value ?? (await countVisitors()), {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
 
   // 리퍼러는 호스트만 남긴다. 리버스 프록시 뒤에서도 자기 도메인을 정확히 제외한다.
   let referrer: string | null = null;
@@ -154,8 +207,12 @@ export async function POST(req: Request) {
               ${isDevice(body.device) ? body.device : "unknown"},
               ${visitorId}, ${sessionId})
     `;
+    countCache = null;
+    const value = await countVisitors();
+    if (value) countCache = { at: Date.now(), value };
+    return Response.json(value ?? null, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[visit]", e);
+    return new Response(null, NO_CONTENT);
   }
-  return new Response(null, NO_CONTENT);
 }

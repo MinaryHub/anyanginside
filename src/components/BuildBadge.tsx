@@ -38,20 +38,34 @@ export default function BuildBadge({ className = "" }: { className?: string }) {
 
   useEffect(() => {
     let alive = true;
+    const apply = (v: unknown) => {
+      if (
+        alive &&
+        v &&
+        typeof v === "object" &&
+        typeof (v as { today?: unknown }).today === "number" &&
+        typeof (v as { total?: unknown }).total === "number"
+      ) {
+        setCount(v as NonNullable<VisitorCount>);
+      }
+    };
     const load = () => {
-      fetch("/api/visit")
+      fetch("/api/visit", { cache: "no-store" })
         .then((r) => (r.ok ? (r.json() as Promise<VisitorCount>) : null))
-        .then((v) => {
-          if (alive && v && typeof v.total === "number") setCount(v);
-        })
+        .then(apply)
         .catch(() => {
           /* 숫자 하나 못 받았다고 화면이 흔들릴 이유는 없다 */
         });
     };
+    const onVisitCount = (e: Event) => {
+      apply((e as CustomEvent<unknown>).detail);
+    };
     load();
+    window.addEventListener("anyang:visit-count", onVisitCount);
     const t = window.setInterval(load, REFRESH_MS);
     return () => {
       alive = false;
+      window.removeEventListener("anyang:visit-count", onVisitCount);
       window.clearInterval(t);
     };
   }, []);
