@@ -532,7 +532,7 @@ export default function AnyangShowcaseDrawer({
                 </span>
               </div>
               <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
-                1호선 석수~금정 선로 점선 지하화 + 상부 선형 녹지공원 프리뷰
+                상부 선형 녹지공원 + 지하 -24m 3D WebGL 터널·역사·실시간 1호선 입체 주행
               </div>
             </button>
 
@@ -562,7 +562,7 @@ export default function AnyangShowcaseDrawer({
                 </span>
               </div>
               <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
-                건물 반투명(0.36) · GTX-C/인동선/월판선 발광 · 인덕원 4중 환승 링
+                건물 반투명 · B2(4호선)·B3(인동·월판)·B4(GTX-C) 3D 지하 터널·수직 환승코어·실시간 3D 열차
               </div>
             </button>
 

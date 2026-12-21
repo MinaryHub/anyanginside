@@ -891,7 +891,7 @@ export function appendSubwayTrains3D(
   zoomScale = 1,
   tracker?: SubwayTrackSync,
   railUnderground = false,
-): void {
+): SyncedSubwayTrain[] {
   let synced: SyncedSubwayTrain[];
   if (tracker) {
     synced = tracker.step(subway, LINE1_CORRIDOR_ANCHORS, nowMs);
@@ -925,6 +925,7 @@ export function appendSubwayTrains3D(
     zoomScale,
     railUnderground ? "all" : "none",
   );
+  return synced;
 }
 
 /**
@@ -938,7 +939,7 @@ export function appendLine4Trains3D(
   nowMs: number,
   zoomScale = 1,
   tracker?: SubwayTrackSync,
-): void {
+): SyncedSubwayTrain[] {
   const raw4 = subway?.trainsLine4 ?? [];
   let synced: SyncedSubwayTrain[];
   if (tracker) {
@@ -964,6 +965,7 @@ export function appendLine4Trains3D(
   }
 
   renderTrainCars3D(batch, synced, sampleLine4, "4호선", "#00a5de", zoomScale, "line4-portal");
+  return synced;
 }
 
 /**

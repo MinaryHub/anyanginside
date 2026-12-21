@@ -76,7 +76,8 @@ import {
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
 } from "@/lib/anyangSpecial";
-import { SubwayTrackSync } from "@/lib/subwaySync";
+import { SubwayTrackSync, type SyncedSubwayTrain } from "@/lib/subwaySync";
+import { UndergroundWebGLLayer } from "@/lib/undergroundWebgl";
 import { buildDataPillarsGeoJSON } from "@/lib/data3d";
 import { industryGroup } from "@/lib/factories";
 import {
@@ -1208,6 +1209,7 @@ export default function Map3D(props: Map3DProps) {
   }, [trafficSegments]);
   const subwaySyncRef = useRef<SubwayTrackSync | null>(null);
   const subwaySync4Ref = useRef<SubwayTrackSync | null>(null);
+  const undergroundWebglRef = useRef<UndergroundWebGLLayer | null>(null);
   const busRafRef = useRef<number | null>(null);
   const lastVehicleDrawRef = useRef<number>(0);
   const renderVehiclesRef = useRef<(() => void) | null>(null);
@@ -3840,6 +3842,12 @@ export default function Map3D(props: Map3DProps) {
               "fill-extrusion-opacity": 1.0,
             },
           });
+          // ── 2단계: 진정한 음수 깊이(-z) WebGL2 3D 지하 공간 (터널·역사 캐번·수직 환승 코어·3D 지하 열차) ──
+          if (!map.getLayer("underground-webgl-3d")) {
+            const ugLayer = new UndergroundWebGLLayer();
+            undergroundWebglRef.current = ugLayer;
+            map.addLayer(ugLayer);
+          }
           // 초원거리(z < 11.8)에서만 색 점으로 보조 표시하고, 도시·동네 줌(z >= 11.8)에서는 3D 버스 모델링을 가리지 않는다
           map.addLayer({
             id: "vehicles-dots",
@@ -4864,6 +4872,7 @@ export default function Map3D(props: Map3DProps) {
       busMarks.clear();
       subwaySyncRef.current?.clear();
       subwaySync4Ref.current?.clear();
+      undergroundWebglRef.current = null;
       map?.remove();
       mapRef.current = null;
       setMapInstance(null);
@@ -5117,14 +5126,41 @@ export default function Map3D(props: Map3DProps) {
         buildRoofColorExpr(moodSpec.id),
       );
     }
-    // 미래철도 지하 투시 시 광역철도 글로우 강조
+    // 2단계: 진정한 음수 깊이(-z) WebGL2 3D 지하 공간 동기화
+    undergroundWebglRef.current?.setState({
+      showXray: xrayActive,
+      showLine1Underground: sv.railUnderground,
+      isDark: moodSpec.id === "night" || moodSpec.id === "twin",
+      selectedFutureRailLineId: p.selectedFutureRailLineId ?? null,
+    });
+    const ugWebglActive = xrayActive || sv.railUnderground;
+
+    // 미래철도 지하 투시 시 평면 2D 선로는 보조 가이드로 낮춰 3D 지하 터널 시인성 확보
     if (map.getLayer("future-rail-glow")) {
-      map.setPaintProperty("future-rail-glow", "line-opacity", xrayActive ? 0.65 : 0.34);
+      map.setPaintProperty("future-rail-glow", "line-opacity", xrayActive ? 0.22 : 0.34);
     }
     if (map.getLayer("future-rail-line")) {
-      map.setPaintProperty("future-rail-line", "line-opacity", xrayActive ? 1.0 : 0.94);
+      map.setPaintProperty("future-rail-line", "line-opacity", xrayActive ? 0.34 : 0.94);
     }
-    // 지하 전동차: 평상시 은은한 고스트(0.44), X-Ray 투시 시 선명(0.88)하게 부각
+    if (map.getLayer("line4-track-line")) {
+      map.setPaintProperty("line4-track-line", "line-opacity", xrayActive ? 0.32 : 0.95);
+    }
+    // 1단계 평면 지하 전동차: WebGL2 3D 지하 열차가 그리는 노선은 필터링해 이중 렌더 방지
+    for (const ugId of ["vehicles-underground-3d", "vehicles-underground-glow"]) {
+      if (!map.getLayer(ugId)) continue;
+      if (xrayActive && sv.railUnderground) {
+        map.setLayoutProperty(ugId, "visibility", "none");
+      } else {
+        map.setLayoutProperty(ugId, "visibility", "visible");
+        if (xrayActive) {
+          map.setFilter(ugId, ["!=", ["get", "lineName"], "4호선"]);
+        } else if (sv.railUnderground) {
+          map.setFilter(ugId, ["!=", ["get", "lineName"], "1호선"]);
+        } else {
+          map.setFilter(ugId, null);
+        }
+      }
+    }
     if (map.getLayer("vehicles-underground-3d")) {
       map.setPaintProperty(
         "vehicles-underground-3d",
@@ -5142,16 +5178,30 @@ export default function Map3D(props: Map3DProps) {
       );
     }
     if (map.getLayer("vehicles-underground-labels")) {
-      map.setPaintProperty("vehicles-underground-labels", "text-opacity", xrayActive ? 1.0 : 0.85);
+      map.setPaintProperty(
+        "vehicles-underground-labels",
+        "text-opacity",
+        ugWebglActive ? 1.0 : 0.85,
+      );
     }
-    // 경부선(1호선) 지하화 프리뷰 시 점선 지하 선로 표현
+    // 경부선(1호선) 지하화 프리뷰 시 점선 지하 선로 & 투시 가능한 상부 선형공원 표현
     if (map.getLayer("line1-track-line")) {
       map.setPaintProperty(
         "line1-track-line",
         "line-dasharray",
         sv.railUnderground ? [2.2, 2.2] : [1, 0],
       );
-      map.setPaintProperty("line1-track-line", "line-opacity", sv.railUnderground ? 0.5 : 0.95);
+      map.setPaintProperty("line1-track-line", "line-opacity", sv.railUnderground ? 0.32 : 0.95);
+    }
+    if (map.getLayer("rail-underground-park-core")) {
+      map.setPaintProperty(
+        "rail-underground-park-core",
+        "line-opacity",
+        sv.railUnderground ? 0.44 : 0.72,
+      );
+    }
+    if (ugWebglActive) {
+      map.triggerRepaint();
     }
     // 살아있는 계절·기상 반응형 안양천·학의천
     const riverPalette = RIVER_SEASON_PALETTES[resolveRiverSeason(sv.riverSeason)];
@@ -6267,7 +6317,7 @@ export default function Map3D(props: Map3DProps) {
         if (!subwaySync4Ref.current) subwaySync4Ref.current = new SubwayTrackSync();
         const subNowMs = Date.now();
         const railUnder = (cur.specialVisual ?? DEFAULT_SPECIAL_VISUAL).railUnderground;
-        appendSubwayTrains3D(
+        const synced1: SyncedSubwayTrain[] = appendSubwayTrains3D(
           batch,
           cur.subway,
           subNowMs,
@@ -6275,7 +6325,18 @@ export default function Map3D(props: Map3DProps) {
           subwaySyncRef.current,
           railUnder,
         );
-        appendLine4Trains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySync4Ref.current);
+        const synced4: SyncedSubwayTrain[] = appendLine4Trains3D(
+          batch,
+          cur.subway,
+          subNowMs,
+          trainZoomScale,
+          subwaySync4Ref.current,
+        );
+        const ugLayer = undergroundWebglRef.current;
+        if (ugLayer) {
+          ugLayer.setLiveTrains({ line1: synced1, line4: synced4, zoomScale: trainZoomScale });
+          if (ugLayer.isActive()) m.triggerRepaint();
+        }
 
         // 안양역 1호선 배지 도착시간을 3D 열차 실제 선로 위치와 2초 주기로 실시간 동기화
         if (subwayEtaSpanRef.current && subNowMs - lastSubwayBadgeMsRef.current >= 2_000) {
@@ -6290,6 +6351,12 @@ export default function Map3D(props: Map3DProps) {
             subwayEtaSpanRef.current.textContent = nextText;
             subwayEtaSpanRef.current.style.display = nextText ? "" : "none";
           }
+        }
+      } else {
+        const ugLayer = undergroundWebglRef.current;
+        if (ugLayer) {
+          ugLayer.setLiveTrains({ line1: [], line4: [], zoomScale: 1 });
+          if (ugLayer.isActive()) m.triggerRepaint();
         }
       }
 
@@ -6681,6 +6748,12 @@ export default function Map3D(props: Map3DProps) {
         map.setPaintProperty(lid, "text-halo-color", halo);
       }
     }
+    undergroundWebglRef.current?.setState({
+      showXray: sv.railXray,
+      showLine1Underground: sv.railUnderground,
+      isDark,
+      selectedFutureRailLineId: selectedFutureRailLineId ?? null,
+    });
   }, [
     mapReady,
     activeLayers.transit,
