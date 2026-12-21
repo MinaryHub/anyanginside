@@ -196,27 +196,34 @@ function headingVectors(headingDeg: number): {
 }
 
 /**
- * 3D 폴리라인을 따라 반투명 10각 원통형 터널 튜브(glass)와
- * 터널 바닥 내부 발광 레일 리본(solid)을 동시에 생성한다.
+ * 3D 폴리라인을 따라 반투명 10각 원통형 터널 튜브(glass),
+ * 터널 바닥 복선(Twin Parallel) 발광 레일(solid),
+ * 95m 간격 구조 늑골(Rib Arch) 링(solid),
+ * 340m 간격 지상↔터널 수직 심도선(glass) + 지상 앵커 링(solid)을 생성한다.
  */
 function appendTube(
   buf: MeshBuffer,
   points: Vec3[],
+  groundZs: number[],
+  stationXYs: ReadonlyArray<readonly [number, number]>,
   radiusM: number,
   sides: number,
   shellColor: Rgba,
   coreColor: Rgba,
+  ribColor: Rgba,
 ): void {
   if (points.length < 2) return;
 
   const rings: Vec3[][] = [];
   const ringNormals: Vec3[][] = [];
-  const coreHalfW = radiusM * 0.42;
-  const coreHalfH = Math.max(0.75, radiusM * 0.16);
-  const coreLeft: Vec3[] = [];
-  const coreRight: Vec3[] = [];
-  const coreLeftTop: Vec3[] = [];
-  const coreRightTop: Vec3[] = [];
+
+  const railOffset = radiusM * 0.36;
+  const railHalfW = radiusM * 0.11; // width = radiusM * 0.22
+  const railHeight = 1.15;
+  const railPairL: Array<{ l: Vec3[]; r: Vec3[]; lt: Vec3[]; rt: Vec3[] }> = [
+    { l: [], r: [], lt: [], rt: [] },
+    { l: [], r: [], lt: [], rt: [] },
+  ];
 
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
@@ -300,13 +307,20 @@ function appendTube(
     rings.push(ring);
     ringNormals.push(normals);
 
-    // 내부 발광 레일 코어 (터널 중심선 바닥 쪽 약간 아래)
-    const cw = coreHalfW * (i === 0 || i === points.length - 1 ? 1 : miter);
-    const zBase = p[2] - radiusM * 0.28;
-    coreLeft.push([p[0] - rx * cw, p[1] - ry * cw, zBase]);
-    coreRight.push([p[0] + rx * cw, p[1] + ry * cw, zBase]);
-    coreLeftTop.push([p[0] - rx * cw, p[1] - ry * cw, zBase + coreHalfH * 2]);
-    coreRightTop.push([p[0] + rx * cw, p[1] + ry * cw, zBase + coreHalfH * 2]);
+    // 복선(좌/우 평행 3D 레일)
+    const mScale = i === 0 || i === points.length - 1 ? 1 : miter;
+    const zBase = p[2] - radiusM * 0.32;
+    const offsets = [-railOffset, railOffset];
+    for (let k = 0; k < 2; k++) {
+      const cOff = offsets[k] * mScale;
+      const hw = railHalfW * mScale;
+      const cx = p[0] + rx * cOff;
+      const cy = p[1] + ry * cOff;
+      railPairL[k].l.push([cx - rx * hw, cy - ry * hw, zBase]);
+      railPairL[k].r.push([cx + rx * hw, cy + ry * hw, zBase]);
+      railPairL[k].lt.push([cx - rx * hw, cy - ry * hw, zBase + railHeight]);
+      railPairL[k].rt.push([cx + rx * hw, cy + ry * hw, zBase + railHeight]);
+    }
   }
 
   for (let i = 0; i < points.length - 1; i++) {
@@ -325,10 +339,158 @@ function appendTube(
       pushVertex(buf.glass, r0[sn], n0[sn], shellColor);
     }
 
-    // 발광 레일 코어 (상·좌·우 면)
-    pushQuad(buf.solid, coreLeftTop[i], coreRightTop[i], coreRightTop[i + 1], coreLeftTop[i + 1], coreColor);
-    pushQuad(buf.solid, coreLeft[i], coreLeftTop[i], coreLeftTop[i + 1], coreLeft[i + 1], coreColor);
-    pushQuad(buf.solid, coreRightTop[i], coreRight[i], coreRight[i + 1], coreRightTop[i + 1], coreColor);
+    // 복선 레일 2줄 (상·좌·우 면)
+    for (let k = 0; k < 2; k++) {
+      const rp = railPairL[k];
+      pushQuad(buf.solid, rp.lt[i], rp.rt[i], rp.rt[i + 1], rp.lt[i + 1], coreColor);
+      pushQuad(buf.solid, rp.l[i], rp.lt[i], rp.lt[i + 1], rp.l[i + 1], coreColor);
+      pushQuad(buf.solid, rp.rt[i], rp.r[i], rp.r[i + 1], rp.rt[i + 1], coreColor);
+    }
+  }
+
+  // 세그먼트 누적 거리 기반 95m 구조 늑골(Rib Arch) + 340m 지상↔터널 수직 심도선
+  const ribSpacingM = 95;
+  const ribRadius = radiusM * 1.07;
+  const ribHalfThick = 1.2; // total 2.4m
+  const plumbSpacingM = 340;
+  const plumbColor: Rgba = [ribColor[0], ribColor[1], ribColor[2], 0.42];
+  const anchorColor: Rgba = [coreColor[0], coreColor[1], coreColor[2], 0.82];
+
+  let accDist = 0;
+  let nextRibAt = ribSpacingM * 0.5;
+  let nextPlumbAt = plumbSpacingM * 0.5;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const ga = groundZs[i] ?? a[2];
+    const gb = groundZs[i + 1] ?? b[2];
+    const sx = b[0] - a[0];
+    const sy = b[1] - a[1];
+    const sz = b[2] - a[2];
+    const segLen = Math.hypot(sx, sy, sz);
+    if (segLen < 1e-4) continue;
+
+    const tx = sx / segLen;
+    const ty = sy / segLen;
+    const tz = sz / segLen;
+    let rx = ty;
+    let ry = -tx;
+    const rLen = Math.hypot(rx, ry);
+    if (rLen < 1e-4) {
+      rx = 1;
+      ry = 0;
+    } else {
+      rx /= rLen;
+      ry /= rLen;
+    }
+    let ux = ry * tz;
+    let uy = -rx * tz;
+    let uz = rx * ty - ry * tx;
+    const uLen = Math.hypot(ux, uy, uz);
+    if (uLen > 1e-5) {
+      ux /= uLen;
+      uy /= uLen;
+      uz /= uLen;
+    } else {
+      ux = 0;
+      uy = 0;
+      uz = 1;
+    }
+
+    // 95m 간격 10각 구조 늑골 링
+    while (nextRibAt <= accDist + segLen) {
+      const t = (nextRibAt - accDist) / segLen;
+      const px = a[0] + sx * t;
+      const py = a[1] + sy * t;
+      const pz = a[2] + sz * t;
+      const gz = ga + (gb - ga) * t;
+      if (gz - pz >= 6) {
+        const backPts: Vec3[] = [];
+        const frontPts: Vec3[] = [];
+        const norms: Vec3[] = [];
+        for (let s = 0; s < sides; s++) {
+          const ang = (s / sides) * Math.PI * 2;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const nx = rx * ca + ux * sa;
+          const ny = ry * ca + uy * sa;
+          const nz = uz * sa;
+          norms.push([nx, ny, nz]);
+          backPts.push([
+            px + nx * ribRadius - tx * ribHalfThick,
+            py + ny * ribRadius - ty * ribHalfThick,
+            pz + nz * ribRadius - tz * ribHalfThick,
+          ]);
+          frontPts.push([
+            px + nx * ribRadius + tx * ribHalfThick,
+            py + ny * ribRadius + ty * ribHalfThick,
+            pz + nz * ribRadius + tz * ribHalfThick,
+          ]);
+        }
+        for (let s = 0; s < sides; s++) {
+          const sn = (s + 1) % sides;
+          const nAvg: Vec3 = [
+            (norms[s][0] + norms[sn][0]) * 0.5,
+            (norms[s][1] + norms[sn][1]) * 0.5,
+            (norms[s][2] + norms[sn][2]) * 0.5,
+          ];
+          pushQuad(buf.solid, backPts[s], frontPts[s], frontPts[sn], backPts[sn], ribColor, nAvg);
+        }
+      }
+      nextRibAt += ribSpacingM;
+    }
+
+    // 340m 간격 지상↔터널 수직 심도선 + 지상 앵커 링 (정거장 반경 135m 이내 제외)
+    while (nextPlumbAt <= accDist + segLen) {
+      const t = (nextPlumbAt - accDist) / segLen;
+      const px = a[0] + sx * t;
+      const py = a[1] + sy * t;
+      const pz = a[2] + sz * t;
+      const gz = ga + (gb - ga) * t;
+      if (gz - pz >= 12) {
+        let nearStation = false;
+        for (let j = 0; j < stationXYs.length; j++) {
+          const dx = px - stationXYs[j][0];
+          const dy = py - stationXYs[j][1];
+          if (dx * dx + dy * dy <= 135 * 135) {
+            nearStation = true;
+            break;
+          }
+        }
+        if (!nearStation) {
+          const topZ = gz + 0.4;
+          const botZ = pz + radiusM;
+          if (topZ > botZ + 0.5) {
+            const rodR = 0.85;
+            const rodSides = 4;
+            for (let s = 0; s < rodSides; s++) {
+              const a0 = (s / rodSides) * Math.PI * 2;
+              const a1 = ((s + 1) / rodSides) * Math.PI * 2;
+              const c0 = Math.cos(a0);
+              const s0 = Math.sin(a0);
+              const c1 = Math.cos(a1);
+              const s1 = Math.sin(a1);
+              const nx = Math.cos((a0 + a1) / 2);
+              const ny = Math.sin((a0 + a1) / 2);
+              pushQuad(
+                buf.glass,
+                [px + c0 * rodR, py + s0 * rodR, botZ],
+                [px + c1 * rodR, py + s1 * rodR, botZ],
+                [px + c1 * rodR, py + s1 * rodR, topZ],
+                [px + c0 * rodR, py + s0 * rodR, topZ],
+                plumbColor,
+                [nx, ny, 0],
+              );
+            }
+            appendHorizontalRing(buf.solid, px, py, gz + 0.6, 1.8, 3.6, 16, anchorColor);
+          }
+        }
+      }
+      nextPlumbAt += plumbSpacingM;
+    }
+
+    accDist += segLen;
   }
 }
 
@@ -519,27 +681,45 @@ export function buildStaticUndergroundMesh(
   const sel = state.selectedFutureRailLineId;
 
   if (state.showXray) {
+    // 정거장 주변(135m 이내) 수직 심도선 중복 방지용 로컬 좌표 목록
+    const xrayStationXYs: Array<readonly [number, number]> = [
+      ...LINE4_STATIONS.filter((st) => st.query !== "금정").map((st) => {
+        const [x, y] = toLocal(st.lat, st.lng, 0);
+        return [x, y] as const;
+      }),
+      ...FUTURE_RAIL_STATIONS.map((st) => {
+        const [x, y] = toLocal(st.lat, st.lng, 0);
+        return [x, y] as const;
+      }),
+    ];
+
     // 1) 4호선 과천선 (B2 -26m ~ 금정 북측 터널 포털 지상 0m 램프)
     const l4Pts: Vec3[] = [];
+    const l4Grounds: number[] = [];
     const stepM = 120;
     for (let d = 0; d <= PORTAL_RAMP_TOP_M; d += stepM) {
       const s = sampleLine4(d);
       if (!s) continue;
       const g = sampleGround(s.pos[0], s.pos[1]);
       l4Pts.push(toLocal(s.pos[0], s.pos[1], g - line4TunnelDepthAt(d)));
+      l4Grounds.push(g);
     }
     const endS = sampleLine4(PORTAL_RAMP_TOP_M);
     if (endS) {
       const g = sampleGround(endS.pos[0], endS.pos[1]);
       l4Pts.push(toLocal(endS.pos[0], endS.pos[1], g - line4TunnelDepthAt(PORTAL_RAMP_TOP_M)));
+      l4Grounds.push(g);
     }
     appendTube(
       buf,
       l4Pts,
+      l4Grounds,
+      xrayStationXYs,
       5.6,
       10,
       hexToRgba("#00a5de", dark ? 0.36 : 0.3),
       hexToRgba("#38bdf8", 0.96),
+      hexToRgba("#0284c7", 0.92),
     );
 
     // 4호선 지하 정거장 캐번 & 수직 샤프트 (금정역은 지상이라 제외)
@@ -563,16 +743,21 @@ export function buildStaticUndergroundMesh(
     for (const spec of railSpecs) {
       const line = FUTURE_RAIL_LINE_MAP[spec.id];
       const isDim = sel !== null && sel !== spec.id;
-      const pts = line.path.map(([lat, lng]) => toLocal(lat, lng, sampleGround(lat, lng) - spec.depth));
+      const grounds = line.path.map(([lat, lng]) => sampleGround(lat, lng));
+      const pts = line.path.map(([lat, lng], idx) => toLocal(lat, lng, grounds[idx] - spec.depth));
       const shellAlpha = isDim ? 0.14 : dark ? 0.4 : 0.34;
       const coreAlpha = isDim ? 0.45 : 0.98;
+      const ribAlpha = isDim ? 0.25 : 0.92;
       appendTube(
         buf,
         pts,
+        grounds,
+        xrayStationXYs,
         sel === spec.id ? spec.radius * 1.2 : spec.radius,
         10,
         hexToRgba(line.color, shellAlpha),
         hexToRgba(line.glowColor, coreAlpha),
+        hexToRgba(line.color, ribAlpha),
       );
     }
 
@@ -625,14 +810,22 @@ export function buildStaticUndergroundMesh(
 
   if (state.showLine1Underground) {
     // 4) 경부선 1호선 지하화 (-24m)
-    const l1Pts = LINE1_TRACK.map(([lat, lng]) => toLocal(lat, lng, sampleGround(lat, lng) - DEPTH_LINE1_M));
+    const l1StationXYs: Array<readonly [number, number]> = LINE1_STATIONS.map((st) => {
+      const [x, y] = toLocal(st.lat, st.lng, 0);
+      return [x, y] as const;
+    });
+    const l1Grounds = LINE1_TRACK.map(([lat, lng]) => sampleGround(lat, lng));
+    const l1Pts = LINE1_TRACK.map(([lat, lng], idx) => toLocal(lat, lng, l1Grounds[idx] - DEPTH_LINE1_M));
     appendTube(
       buf,
       l1Pts,
+      l1Grounds,
+      l1StationXYs,
       6.0,
       10,
       hexToRgba("#0052a4", dark ? 0.42 : 0.34),
       hexToRgba("#60a5fa", 0.98),
+      hexToRgba("#2563eb", 0.92),
     );
 
     for (const st of LINE1_STATIONS) {

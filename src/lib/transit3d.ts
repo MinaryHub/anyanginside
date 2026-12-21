@@ -1067,19 +1067,68 @@ export function buildLine1StationsGeoJSON(): GeoJSON.FeatureCollection {
 }
 
 export function buildLine4TrackGeoJSON(): GeoJSON.FeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: { name: "수도권 전철 4호선 (과천선)" },
-        geometry: {
-          type: "LineString",
-          coordinates: LINE4_TRACK.map(([lat, lng]) => [lng, lat]),
-        },
+  const portalSample = sampleLine4(LINE4_TUNNEL_PORTAL_M);
+  const portalLngLat: [number, number] | null = portalSample
+    ? [portalSample.pos[1], portalSample.pos[0]]
+    : null;
+
+  const undergroundCoords: [number, number][] = [];
+  const surfaceCoords: [number, number][] = [];
+
+  for (let i = 0; i < LINE4_TRACK_DOWN.length; i++) {
+    const [lat, lng] = LINE4_TRACK_DOWN[i];
+    const d = LINE4_CUM_M[i];
+    if (d <= LINE4_TUNNEL_PORTAL_M) {
+      undergroundCoords.push([lng, lat]);
+    } else {
+      surfaceCoords.push([lng, lat]);
+    }
+  }
+
+  if (portalLngLat) {
+    const lastU = undergroundCoords[undergroundCoords.length - 1];
+    if (!lastU || lastU[0] !== portalLngLat[0] || lastU[1] !== portalLngLat[1]) {
+      undergroundCoords.push(portalLngLat);
+    }
+    const firstS = surfaceCoords[0];
+    if (!firstS || firstS[0] !== portalLngLat[0] || firstS[1] !== portalLngLat[1]) {
+      surfaceCoords.unshift(portalLngLat);
+    }
+  }
+
+  const features: GeoJSON.Feature[] = [];
+  if (undergroundCoords.length >= 2) {
+    features.push({
+      type: "Feature",
+      properties: {
+        name: "수도권 전철 4호선 (과천선 지하)",
+        underground: true,
+        section: "underground",
+        depthLabel: "4호선 지하 · B2 -18m",
       },
-    ],
-  };
+      geometry: {
+        type: "LineString",
+        coordinates: undergroundCoords,
+      },
+    });
+  }
+  if (surfaceCoords.length >= 2) {
+    features.push({
+      type: "Feature",
+      properties: {
+        name: "수도권 전철 4호선 (과천선 지상)",
+        underground: false,
+        section: "surface",
+        depthLabel: "4호선 지상",
+      },
+      geometry: {
+        type: "LineString",
+        coordinates: surfaceCoords,
+      },
+    });
+  }
+
+  return { type: "FeatureCollection", features };
 }
 
 export function buildLine4StationsGeoJSON(): GeoJSON.FeatureCollection {
@@ -1092,6 +1141,7 @@ export function buildLine4StationsGeoJSON(): GeoJSON.FeatureCollection {
         query: st.query,
         lineName: st.lineName,
         isAnyang: !!st.isAnyang,
+        underground: st.query !== "금정",
       },
       geometry: { type: "Point", coordinates: [st.lng, st.lat] },
     })),

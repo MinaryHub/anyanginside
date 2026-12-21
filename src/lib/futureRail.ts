@@ -257,6 +257,12 @@ export function getFutureRailStationById(id: string): FutureRailStation | undefi
   return FUTURE_RAIL_STATIONS.find((s) => s.id === id);
 }
 
+const FUTURE_RAIL_DEPTH_LABEL: Record<FutureRailLineId, string> = {
+  gtxc: "GTX-C 대심도 · B4 -45m",
+  indong: "인동선 지하 · B3 -30m",
+  wolpan: "월판선 지하 · B3 -30m",
+};
+
 export function buildFutureRailLinesGeoJSON(
   selectedLineId?: FutureRailLineId | null,
 ): GeoJSON.FeatureCollection {
@@ -268,6 +274,7 @@ export function buildFutureRailLinesGeoJSON(
         id: line.id,
         name: line.shortName,
         badge: line.badge,
+        depthLabel: FUTURE_RAIL_DEPTH_LABEL[line.id],
         color: line.color,
         glowColor: line.glowColor,
         selected: selectedLineId === line.id ? 1 : 0,

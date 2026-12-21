@@ -2160,6 +2160,71 @@ export default function Map3D(props: Map3DProps) {
             maxzoom: 16,
             bounds: [126.9, 37.28, 127.08, 37.44],
           });
+          // ── 4호선(과천선) 지하 터널 회랑 — GITS 교통혼잡도 아래·3D 건물 아래에 배치해 도로 혼잡도 가림 없음 ──
+          const initTransitPre = latestRef.current.activeLayers.transit ? "visible" : "none";
+          const darkInitPre =
+            resolveLightingMood(latestRef.current.lightingMood) === "night" ||
+            resolveLightingMood(latestRef.current.lightingMood) === "twin";
+          map.addLayer(
+            {
+              id: "line4-underground-glow",
+              type: "line",
+              source: "line4-track-src",
+              filter: ["==", ["get", "underground"], true],
+              layout: {
+                visibility: initTransitPre,
+                "line-cap": "round",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#0284c7",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 11, 14, 16, 16, 22],
+                "line-blur": 7,
+                "line-opacity": darkInitPre ? 0.34 : 0.22,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-underground-wall",
+              type: "line",
+              source: "line4-track-src",
+              filter: ["==", ["get", "underground"], true],
+              layout: {
+                visibility: initTransitPre,
+                "line-cap": "butt",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#0f172a",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 5.4, 16, 9.6],
+                "line-dasharray": [2.4, 2.0],
+                "line-opacity": 0.52,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-underground-core",
+              type: "line",
+              source: "line4-track-src",
+              filter: ["==", ["get", "underground"], true],
+              layout: {
+                visibility: initTransitPre,
+                "line-cap": "butt",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#38bdf8",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.8, 16, 5.0],
+                "line-dasharray": [2.4, 2.0],
+                "line-opacity": darkInitPre ? 0.88 : 0.78,
+              },
+            },
+            beforeBuildings,
+          );
           const initTrafficVis = latestRef.current.activeLayers.traffic ? "visible" : "none";
           map.addLayer(
             {
@@ -2781,9 +2846,7 @@ export default function Map3D(props: Map3DProps) {
             beforeBuildings,
           );
 
-          // ── 수도권 1호선(경부선 지상 전용철도) · 4호선(과천선 지하 — X-Ray 투시 시에만 표시) 실측 선로 ──
-          const initLine4TrackVis =
-            initTransitVis === "visible" && initSv.railXray ? "visible" : "none";
+          // ── 수도권 1호선(경부선 지상 전용철도) · 4호선(과천선 지상/지하 분리 실측 선로) ──
           map.addLayer(
             {
               id: "line1-track-casing",
@@ -2825,8 +2888,9 @@ export default function Map3D(props: Map3DProps) {
               id: "line4-track-casing",
               type: "line",
               source: "line4-track-src",
+              filter: ["==", ["get", "underground"], false],
               layout: {
-                visibility: initLine4TrackVis,
+                visibility: initTransitVis,
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -2843,8 +2907,9 @@ export default function Map3D(props: Map3DProps) {
               id: "line4-track-line",
               type: "line",
               source: "line4-track-src",
+              filter: ["==", ["get", "underground"], false],
               layout: {
-                visibility: initLine4TrackVis,
+                visibility: initTransitVis,
                 "line-cap": "round",
                 "line-join": "round",
               },
@@ -2852,6 +2917,43 @@ export default function Map3D(props: Map3DProps) {
                 "line-color": "#00a5de",
                 "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.8, 16, 7.4],
                 "line-opacity": 0.96,
+              },
+            },
+            beforeBuildings,
+          );
+          // 교통혼잡도 위에서 4호선 지하 경로를 얇은 반투명 점선으로만 보조 연결 (케이싱 없음)
+          map.addLayer(
+            {
+              id: "line4-underground-over-dash",
+              type: "line",
+              source: "line4-track-src",
+              filter: ["==", ["get", "underground"], true],
+              layout: {
+                visibility: initTransitVis,
+                "line-cap": "butt",
+                "line-join": "round",
+              },
+              paint: {
+                "line-color": "#38bdf8",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.8, 16, 3.0],
+                "line-dasharray": [2.0, 2.8],
+                "line-opacity": 0.46,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "line4-underground-station-ring",
+              type: "circle",
+              source: "line4-stations-src",
+              filter: ["==", ["get", "underground"], true],
+              layout: { visibility: initTransitVis },
+              paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 9, 15, 17],
+                "circle-color": "rgba(14, 165, 233, 0.14)",
+                "circle-stroke-width": 2,
+                "circle-stroke-color": "rgba(56, 189, 248, 0.72)",
               },
             },
             beforeBuildings,
@@ -3445,6 +3547,26 @@ export default function Map3D(props: Map3DProps) {
             resolveLightingMood(latestRef.current.lightingMood) === "twin";
           const labelHaloInit = darkInitMood ? "rgba(15, 23, 42, 0.94)" : "rgba(255, 255, 255, 0.96)";
           map.addLayer({
+            id: "line4-underground-label",
+            type: "symbol",
+            source: "line4-track-src",
+            filter: ["==", ["get", "underground"], true],
+            minzoom: 13.0,
+            layout: {
+              visibility: initTransitVis,
+              "symbol-placement": "line",
+              "symbol-spacing": 420,
+              "text-field": ["get", "depthLabel"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 10.5,
+            },
+            paint: {
+              "text-color": darkInitMood ? "#7dd3fc" : "#0369a1",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.0,
+            },
+          });
+          map.addLayer({
             id: "future-rail-station-halo",
             type: "circle",
             source: "future-rail-stations-src",
@@ -3512,6 +3634,25 @@ export default function Map3D(props: Map3DProps) {
               "text-color": darkInitMood ? "#f8fafc" : ["get", "color"],
               "text-halo-color": labelHaloInit,
               "text-halo-width": 2.2,
+            },
+          });
+          map.addLayer({
+            id: "future-rail-line-labels",
+            type: "symbol",
+            source: "future-rail-lines-src",
+            minzoom: 12.6,
+            layout: {
+              visibility: initFutureRailVis,
+              "symbol-placement": "line",
+              "symbol-spacing": 440,
+              "text-field": ["get", "depthLabel"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 10.5,
+            },
+            paint: {
+              "text-color": ["get", "color"],
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.0,
             },
           });
 
@@ -5143,7 +5284,28 @@ export default function Map3D(props: Map3DProps) {
       map.setPaintProperty("future-rail-line", "line-opacity", xrayActive ? 0.34 : 0.94);
     }
     if (map.getLayer("line4-track-line")) {
-      map.setPaintProperty("line4-track-line", "line-opacity", xrayActive ? 0.32 : 0.95);
+      map.setPaintProperty("line4-track-line", "line-opacity", 0.95);
+    }
+    const isDarkMood = moodSpec.id === "night" || moodSpec.id === "twin";
+    if (map.getLayer("line4-underground-glow")) {
+      map.setPaintProperty(
+        "line4-underground-glow",
+        "line-opacity",
+        xrayActive ? 0.14 : isDarkMood ? 0.34 : 0.22,
+      );
+    }
+    if (map.getLayer("line4-underground-wall")) {
+      map.setPaintProperty("line4-underground-wall", "line-opacity", xrayActive ? 0.22 : 0.52);
+    }
+    if (map.getLayer("line4-underground-core")) {
+      map.setPaintProperty(
+        "line4-underground-core",
+        "line-opacity",
+        xrayActive ? 0.28 : isDarkMood ? 0.88 : 0.78,
+      );
+    }
+    if (map.getLayer("line4-underground-over-dash")) {
+      map.setPaintProperty("line4-underground-over-dash", "line-opacity", xrayActive ? 0.22 : 0.46);
     }
     // 1단계 평면 지하 전동차: WebGL2 3D 지하 열차가 그리는 노선은 필터링해 이중 렌더 방지
     for (const ugId of ["vehicles-underground-3d", "vehicles-underground-glow"]) {
@@ -5899,6 +6061,14 @@ export default function Map3D(props: Map3DProps) {
     for (const lid of [
       "line1-track-casing",
       "line1-track-line",
+      "line4-track-casing",
+      "line4-track-line",
+      "line4-underground-glow",
+      "line4-underground-wall",
+      "line4-underground-core",
+      "line4-underground-over-dash",
+      "line4-underground-station-ring",
+      "line4-underground-label",
       "line1-stations-dots",
       "line1-stations-labels",
       "line4-stations-dots",
@@ -5910,13 +6080,6 @@ export default function Map3D(props: Map3DProps) {
       "stops-labels",
     ]) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", transitVis);
-    }
-    const line4TrackVis =
-      p.activeLayers.transit && (p.specialVisual ?? DEFAULT_SPECIAL_VISUAL).railXray
-        ? "visible"
-        : "none";
-    for (const lid of ["line4-track-casing", "line4-track-line"]) {
-      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", line4TrackVis);
     }
     for (const lid of ["bus-routes-casing", "bus-routes-line"]) {
       if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", "none");
@@ -6619,6 +6782,7 @@ export default function Map3D(props: Map3DProps) {
       "future-rail-glow",
       "future-rail-casing",
       "future-rail-line",
+      "future-rail-line-labels",
       "future-rail-station-halo",
       "future-rail-stations-dots",
       "future-rail-stations-labels",
@@ -6661,7 +6825,19 @@ export default function Map3D(props: Map3DProps) {
         if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", vis);
       }
     };
-    setVis(["line4-track-casing", "line4-track-line"], activeLayers.transit && sv.railXray);
+    setVis(
+      [
+        "line4-track-casing",
+        "line4-track-line",
+        "line4-underground-glow",
+        "line4-underground-wall",
+        "line4-underground-core",
+        "line4-underground-over-dash",
+        "line4-underground-station-ring",
+        "line4-underground-label",
+      ],
+      activeLayers.transit,
+    );
     setVis(["district-contrast-fill", "district-contrast-line"], sv.districtContrast);
     setVis(["rail-underground-park-glow", "rail-underground-park-core"], sv.railUnderground);
     setVis(["indeogwon-quad-rings", "indeogwon-quad-label"], sv.railXray || activeLayers.futureRail);
@@ -6720,6 +6896,9 @@ export default function Map3D(props: Map3DProps) {
       );
       map.setPaintProperty("future-rail-stations-labels", "text-halo-color", halo);
     }
+    if (map.getLayer("future-rail-line-labels")) {
+      map.setPaintProperty("future-rail-line-labels", "text-halo-color", halo);
+    }
     if (map.getLayer("trails-anchors-labels")) {
       map.setPaintProperty("trails-anchors-labels", "text-color", isDark ? "#ecfdf5" : "#065f46");
       map.setPaintProperty("trails-anchors-labels", "text-halo-color", halo);
@@ -6741,6 +6920,7 @@ export default function Map3D(props: Map3DProps) {
       ["safe-home-center-label", "#e0f2fe", "#0369a1"],
       ["river-points-labels", "#bae6fd", "#075985"],
       ["line4-portal-label", "#7dd3fc", "#0369a1"],
+      ["line4-underground-label", "#7dd3fc", "#0369a1"],
     ];
     for (const [lid, darkCol, lightCol] of labelColorPairs) {
       if (map.getLayer(lid)) {

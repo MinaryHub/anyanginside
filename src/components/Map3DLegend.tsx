@@ -14,7 +14,7 @@ import {
 interface LegendEntry {
   key: string;
   title: string;
-  items: { color: string; label: string; shape?: "bar" | "dot" }[];
+  items: { color: string; label: string; shape?: "bar" | "dashed" | "dot" }[];
 }
 
 /**
@@ -52,8 +52,8 @@ export default function Map3DLegend({
       key: "transit",
       title: "대중교통",
       items: [
-        { color: "#0052a4", label: "1호선", shape: "bar" },
-        { color: "#00a5de", label: "4호선 (지하 투시)", shape: "bar" },
+        { color: "#0052a4", label: "1호선 (지상)", shape: "bar" },
+        { color: "#00a5de", label: "4호선 (지하 · B2)", shape: "dashed" },
         { color: "#0284c7", label: "정류소", shape: "dot" },
         { color: "#1c7ed6", label: "시내", shape: "dot" },
         { color: "#16a34a", label: "마을", shape: "dot" },
@@ -81,9 +81,9 @@ export default function Map3DLegend({
       key: "futureRail",
       title: "미래 철도망 (공사 중)",
       items: [
-        { color: "#8b5cf6", label: "GTX-C", shape: "bar" },
-        { color: "#f97316", label: "인동선", shape: "bar" },
-        { color: "#06b6d4", label: "월판선", shape: "bar" },
+        { color: "#8b5cf6", label: "GTX-C · B4", shape: "dashed" },
+        { color: "#f97316", label: "인동선 · B3", shape: "dashed" },
+        { color: "#06b6d4", label: "월판선 · B3", shape: "dashed" },
       ],
     });
   }
@@ -234,6 +234,12 @@ export default function Map3DLegend({
                             aria-hidden
                             className="inline-block h-[4px] w-3.5 rounded-full"
                             style={{ background: it.color }}
+                          />
+                        ) : it.shape === "dashed" ? (
+                          <span
+                            aria-hidden
+                            className="inline-block w-4 border-t-[3px] border-dashed"
+                            style={{ borderColor: it.color }}
                           />
                         ) : (
                           <span
