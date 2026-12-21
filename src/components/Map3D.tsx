@@ -47,6 +47,7 @@ import {
   buildLine1TrackGeoJSON,
   buildLine4StationsGeoJSON,
   buildLine4TrackGeoJSON,
+  buildLine4TunnelPortalGeoJSON,
   headingToKoreanDir,
   type Vehicle3DBatch,
 } from "@/lib/transit3d";
@@ -1651,6 +1652,13 @@ export default function Map3D(props: Map3DProps) {
           map.addSource("vehicles-shadow-src", { type: "geojson", data: emptyFC() });
           map.addSource("vehicles-3d-src", { type: "geojson", data: emptyFC() });
           map.addSource("vehicles-labels-src", { type: "geojson", data: emptyFC() });
+          map.addSource("vehicles-underground-glow-src", { type: "geojson", data: emptyFC() });
+          map.addSource("vehicles-underground-3d-src", { type: "geojson", data: emptyFC() });
+          map.addSource("vehicles-underground-labels-src", { type: "geojson", data: emptyFC() });
+          map.addSource("line4-portal-3d-src", {
+            type: "geojson",
+            data: buildLine4TunnelPortalGeoJSON(),
+          });
           map.addSource("aircraft-trail-src", { type: "geojson", data: emptyFC() });
           map.addSource("aircraft-shadow-src", { type: "geojson", data: emptyFC() });
           map.addSource("aircraft-icon-src", { type: "geojson", data: emptyFC() });
@@ -2880,6 +2888,52 @@ export default function Map3D(props: Map3DProps) {
             },
             beforeBuildings,
           );
+          // ── 지하 주행 전동차 (건물·지상 버스 아래 배치해 도로 혼잡도·버스와 분리) ──
+          map.addLayer(
+            {
+              id: "vehicles-underground-glow",
+              type: "fill",
+              source: "vehicles-underground-glow-src",
+              paint: {
+                "fill-color": ["get", "color"],
+                "fill-opacity": ["case", ["==", ["get", "kind"], "beam"], 0.3, 0.18],
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "vehicles-underground-3d",
+              type: "fill-extrusion",
+              source: "vehicles-underground-3d-src",
+              paint: {
+                "fill-extrusion-color": ["get", "color"],
+                "fill-extrusion-base": ["get", "base"],
+                "fill-extrusion-height": ["get", "height"],
+                "fill-extrusion-vertical-gradient": true,
+                "fill-extrusion-opacity": 0.44,
+              },
+            },
+            beforeBuildings,
+          );
+          // ── 4호선 금정역 북측 지하 터널 포털 3D 구조물 ──
+          map.addLayer(
+            {
+              id: "line4-portal-3d",
+              type: "fill-extrusion",
+              source: "line4-portal-3d-src",
+              filter: ["==", ["geometry-type"], "Polygon"],
+              layout: { visibility: initTransitVis },
+              paint: {
+                "fill-extrusion-color": ["get", "color"],
+                "fill-extrusion-base": ["get", "base"],
+                "fill-extrusion-height": ["get", "height"],
+                "fill-extrusion-vertical-gradient": true,
+                "fill-extrusion-opacity": 0.96,
+              },
+            },
+            beforeBuildings,
+          );
 
           // ── 제조업·공장 GPU 클러스터 ──
           map.addLayer({
@@ -3820,6 +3874,46 @@ export default function Map3D(props: Map3DProps) {
               "text-halo-width": 2.4,
             },
           });
+          map.addLayer({
+            id: "vehicles-underground-labels",
+            type: "symbol",
+            source: "vehicles-underground-labels-src",
+            layout: {
+              "text-field": ["get", "label"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10.2, 14.5, 11.6],
+              "text-offset": [0, -1.6],
+              "text-anchor": "bottom",
+              "text-padding": 2,
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": "#e0f2fe",
+              "text-halo-color": "rgba(15, 23, 42, 0.88)",
+              "text-halo-width": 2.2,
+              "text-opacity": 0.85,
+            },
+          });
+          map.addLayer({
+            id: "line4-portal-label",
+            type: "symbol",
+            source: "line4-portal-3d-src",
+            filter: ["==", ["get", "kind"], "portal-label"],
+            minzoom: 13.8,
+            layout: {
+              visibility: initTransitVis,
+              "text-field": ["get", "name"],
+              "text-size": 10.5,
+              "text-offset": [0, 1.4],
+              "text-anchor": "top",
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#7dd3fc" : "#0369a1",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.0,
+            },
+          });
 
           // ── 안양시 관내 상공 실시간 항공기 (비행운 항적 · 지면 그림자 · 고도 입체 아이콘 · 편명/고도 라벨) ──
           map.addLayer({
@@ -3907,6 +4001,8 @@ export default function Map3D(props: Map3DProps) {
             "vehicles-3d",
             "vehicles-dots",
             "vehicles-labels",
+            "vehicles-underground-3d",
+            "vehicles-underground-labels",
             "line1-stations-dots",
             "line1-stations-labels",
             "line4-stations-dots",
@@ -4131,7 +4227,12 @@ export default function Map3D(props: Map3DProps) {
                 subtitle: `${inCity ? "안양 상공 통과 중" : "안양 상공 진입 항로"} · 고도 ${altM.toLocaleString("ko-KR")}m · ${spd}km/h`,
                 accent: "#0284c7",
               });
-            } else if (lid === "vehicles-3d" || lid === "vehicles-labels") {
+            } else if (
+              lid === "vehicles-3d" ||
+              lid === "vehicles-labels" ||
+              lid === "vehicles-underground-3d" ||
+              lid === "vehicles-underground-labels"
+            ) {
               if (propsObj.kind === "bus") {
                 const nodeName = typeof propsObj.nodeName === "string" ? propsObj.nodeName : "";
                 const rawHeading = Number(propsObj.heading);
@@ -4146,18 +4247,27 @@ export default function Map3D(props: Map3DProps) {
                   accent: "#0284c7",
                 });
               } else if (propsObj.kind === "subway") {
-                const tType = typeof propsObj.trainType === "string" && propsObj.trainType !== "일반" ? ` ${propsObj.trainType}` : "";
+                const lineName = String(propsObj.lineName ?? "1호선");
+                const isUnder = Boolean(propsObj.underground);
+                const tType =
+                  typeof propsObj.trainType === "string" && propsObj.trainType !== "일반"
+                    ? ` ${propsObj.trainType}`
+                    : "";
                 const dest =
                   typeof propsObj.destination === "string" && propsObj.destination
                     ? ` · ${propsObj.destination.endsWith("행") ? propsObj.destination : `${propsObj.destination}행`}`
                     : "";
-                const stLabel = typeof propsObj.statusLabel === "string" && propsObj.statusLabel ? `${propsObj.statusLabel} · ` : "";
+                const stLabel =
+                  typeof propsObj.statusLabel === "string" && propsObj.statusLabel
+                    ? `${propsObj.statusLabel} · `
+                    : "";
+                const stationTarget = lineName === "4호선" ? "범계역" : "안양역";
                 setHoverTip({
                   x,
                   y,
-                  title: `1호선${tType} ${propsObj.direction === "up" ? "상행" : "하행"}${dest}`,
-                  subtitle: `${stLabel}클릭해 안양역 실시간 도착 확인`,
-                  accent: tType ? "#e11d48" : "#0052a4",
+                  title: `${lineName}${isUnder ? " (지하)" : ""}${tType} ${propsObj.direction === "up" ? "상행" : "하행"}${dest}`,
+                  subtitle: `${stLabel}클릭해 ${stationTarget} 실시간 도착 확인`,
+                  accent: tType ? "#e11d48" : lineName === "4호선" ? "#00a5de" : "#0052a4",
                 });
               }
             } else if (lid === "stops-points" || lid === "stops-dots" || lid === "stops-labels") {
@@ -4405,12 +4515,18 @@ export default function Map3D(props: Map3DProps) {
               return;
             }
 
-            if (lid === "vehicles-3d" || lid === "vehicles-labels") {
+            if (
+              lid === "vehicles-3d" ||
+              lid === "vehicles-labels" ||
+              lid === "vehicles-underground-3d" ||
+              lid === "vehicles-underground-labels"
+            ) {
               if (propsObj.kind === "bus" && typeof propsObj.routeId === "string") {
                 p.onSelectBus?.(propsObj.routeId, String(propsObj.routeName ?? ""));
               } else if (propsObj.kind === "subway") {
                 p.onClearTrack?.();
-                p.onSelectSubway?.();
+                const lineName = String(propsObj.lineName ?? "1호선");
+                p.onSelectSubway?.(lineName === "4호선" ? "범계" : "안양");
               }
               return;
             }
@@ -5007,6 +5123,26 @@ export default function Map3D(props: Map3DProps) {
     }
     if (map.getLayer("future-rail-line")) {
       map.setPaintProperty("future-rail-line", "line-opacity", xrayActive ? 1.0 : 0.94);
+    }
+    // 지하 전동차: 평상시 은은한 고스트(0.44), X-Ray 투시 시 선명(0.88)하게 부각
+    if (map.getLayer("vehicles-underground-3d")) {
+      map.setPaintProperty(
+        "vehicles-underground-3d",
+        "fill-extrusion-opacity",
+        xrayActive ? 0.88 : 0.44,
+      );
+    }
+    if (map.getLayer("vehicles-underground-glow")) {
+      map.setPaintProperty(
+        "vehicles-underground-glow",
+        "fill-opacity",
+        xrayActive
+          ? ["case", ["==", ["get", "kind"], "beam"], 0.52, 0.34]
+          : ["case", ["==", ["get", "kind"], "beam"], 0.3, 0.18],
+      );
+    }
+    if (map.getLayer("vehicles-underground-labels")) {
+      map.setPaintProperty("vehicles-underground-labels", "text-opacity", xrayActive ? 1.0 : 0.85);
     }
     // 경부선(1호선) 지하화 프리뷰 시 점선 지하 선로 표현
     if (map.getLayer("line1-track-line")) {
@@ -5717,6 +5853,8 @@ export default function Map3D(props: Map3DProps) {
       "line1-stations-labels",
       "line4-stations-dots",
       "line4-stations-labels",
+      "line4-portal-3d",
+      "line4-portal-label",
       "stops-dots",
       "stops-points",
       "stops-labels",
@@ -5987,7 +6125,14 @@ export default function Map3D(props: Map3DProps) {
       const m = mapRef.current;
       if (!m || !readyRef.current) return false;
       const cur = latestRef.current;
-      const batch: Vehicle3DBatch = { shadows: [], extrusions: [], labels: [] };
+      const batch: Vehicle3DBatch = {
+        shadows: [],
+        extrusions: [],
+        labels: [],
+        undergroundGlows: [],
+        undergroundExtrusions: [],
+        undergroundLabels: [],
+      };
       const frameWallMs = Date.now();
       let anyBusMoving = false;
 
@@ -6121,7 +6266,15 @@ export default function Map3D(props: Map3DProps) {
         if (!subwaySyncRef.current) subwaySyncRef.current = new SubwayTrackSync();
         if (!subwaySync4Ref.current) subwaySync4Ref.current = new SubwayTrackSync();
         const subNowMs = Date.now();
-        appendSubwayTrains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySyncRef.current);
+        const railUnder = (cur.specialVisual ?? DEFAULT_SPECIAL_VISUAL).railUnderground;
+        appendSubwayTrains3D(
+          batch,
+          cur.subway,
+          subNowMs,
+          trainZoomScale,
+          subwaySyncRef.current,
+          railUnder,
+        );
         appendLine4Trains3D(batch, cur.subway, subNowMs, trainZoomScale, subwaySync4Ref.current);
 
         // 안양역 1호선 배지 도착시간을 3D 열차 실제 선로 위치와 2초 주기로 실시간 동기화
@@ -6143,9 +6296,24 @@ export default function Map3D(props: Map3DProps) {
       const shadowSrc = m.getSource("vehicles-shadow-src") as GeoJSONSource | undefined;
       const extrudeSrc = m.getSource("vehicles-3d-src") as GeoJSONSource | undefined;
       const labelSrc = m.getSource("vehicles-labels-src") as GeoJSONSource | undefined;
+      const ugGlowSrc = m.getSource("vehicles-underground-glow-src") as GeoJSONSource | undefined;
+      const ugExtrudeSrc = m.getSource("vehicles-underground-3d-src") as GeoJSONSource | undefined;
+      const ugLabelSrc = m.getSource("vehicles-underground-labels-src") as GeoJSONSource | undefined;
       if (shadowSrc) shadowSrc.setData({ type: "FeatureCollection", features: batch.shadows });
       if (extrudeSrc) extrudeSrc.setData({ type: "FeatureCollection", features: batch.extrusions });
       if (labelSrc) labelSrc.setData({ type: "FeatureCollection", features: batch.labels });
+      if (ugGlowSrc) {
+        ugGlowSrc.setData({ type: "FeatureCollection", features: batch.undergroundGlows ?? [] });
+      }
+      if (ugExtrudeSrc) {
+        ugExtrudeSrc.setData({
+          type: "FeatureCollection",
+          features: batch.undergroundExtrusions ?? [],
+        });
+      }
+      if (ugLabelSrc) {
+        ugLabelSrc.setData({ type: "FeatureCollection", features: batch.undergroundLabels ?? [] });
+      }
 
       // ── 안양시 관내 상공 실시간 항공기 60fps 항적 보간 + 고도 그림자 시차 렌더 ──
       const trailFeatures: GeoJSON.Feature[] = [];
@@ -6505,6 +6673,7 @@ export default function Map3D(props: Map3DProps) {
       ["life-rhythm-labels", "#f8fafc", "#0f172a"],
       ["safe-home-center-label", "#e0f2fe", "#0369a1"],
       ["river-points-labels", "#bae6fd", "#075985"],
+      ["line4-portal-label", "#7dd3fc", "#0369a1"],
     ];
     for (const [lid, darkCol, lightCol] of labelColorPairs) {
       if (map.getLayer(lid)) {
@@ -6559,11 +6728,21 @@ export default function Map3D(props: Map3DProps) {
     pickedBuilding,
   ]);
 
-  // 실시간 3D 버스 · 1호선 전동차 · 안양 상공 항공기 위치·경로 갱신 반영
+  // 실시간 3D 버스 · 1·4호선 전동차 · 안양 상공 항공기 위치·경로 갱신 반영
   useEffect(() => {
     if (!mapReady) return;
     syncTransit3D();
-  }, [mapReady, busPositions, busPaths, trackedRoutePath, subway, aircraft, activeLayers.transit, activeLayers.flights]);
+  }, [
+    mapReady,
+    busPositions,
+    busPaths,
+    trackedRoutePath,
+    subway,
+    aircraft,
+    activeLayers.transit,
+    activeLayers.flights,
+    specialVisual.railUnderground,
+  ]);
 
   // WASD 키보드 네비게이션 (한글 IME 무관하게 물리 키코드 KeyW/A/S/D 지원, Q/E 시점 회전, Shift 고속 이동)
   useEffect(() => {

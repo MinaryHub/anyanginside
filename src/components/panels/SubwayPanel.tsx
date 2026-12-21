@@ -284,6 +284,106 @@ export default function SubwayPanel({
           </div>
         </div>
       )}
+
+      <StationDepthDiagram stationQuery={selectedMeta.query} />
     </Section>
+  );
+}
+
+interface DepthLayer {
+  level: string;
+  label: string;
+  depth?: string;
+  color: string;
+  planned?: boolean;
+}
+
+const STATION_DEPTH_MAP: Record<string, { note: string; layers: DepthLayer[] }> = {
+  인덕원: {
+    note: "지하 4중 환승 허브 (X-Ray 모드 권장)",
+    layers: [
+      { level: "지상", label: "인덕원사거리 · 도로", color: "#64748b" },
+      { level: "B1", label: "대합실 · 환승 통로", depth: "-8m", color: "#94a3b8" },
+      { level: "B2", label: "4호선 (과천선)", depth: "-18m", color: "#00a5de" },
+      { level: "B3", label: "인동선 · 월판선", depth: "-30m", color: "#f97316", planned: true },
+      { level: "B4", label: "GTX-C 대심도", depth: "-45m", color: "#8b5cf6", planned: true },
+    ],
+  },
+  범계: {
+    note: "시민대로 하부 지하 역사",
+    layers: [
+      { level: "지상", label: "시민대로 · 범계 로데오", color: "#64748b" },
+      { level: "B1", label: "대합실 · 지하상가", depth: "-8m", color: "#94a3b8" },
+      { level: "B2", label: "4호선 (과천선)", depth: "-18m", color: "#00a5de" },
+    ],
+  },
+  평촌: {
+    note: "시민대로 하부 지하 역사",
+    layers: [
+      { level: "지상", label: "시민대로 · 안양시청", color: "#64748b" },
+      { level: "B1", label: "대합실 · 개찰구", depth: "-8m", color: "#94a3b8" },
+      { level: "B2", label: "4호선 (과천선)", depth: "-18m", color: "#00a5de" },
+    ],
+  },
+  금정: {
+    note: "북측 터널 포털에서 4호선 지하 진입",
+    layers: [
+      { level: "지상", label: "1·4호선 환승 승강장 (북측 지하 진입)", color: "#0052a4" },
+      { level: "B4", label: "GTX-C 대심도", depth: "-45m", color: "#8b5cf6", planned: true },
+    ],
+  },
+  안양: {
+    note: "경부선 지하화 추진 · 월판선 지하 예정",
+    layers: [
+      { level: "지상", label: "1호선 (경부선 · 지하화 추진)", color: "#0052a4" },
+      { level: "B3", label: "월곶~판교선", depth: "-30m", color: "#06b6d4", planned: true },
+    ],
+  },
+};
+
+function StationDepthDiagram({ stationQuery }: { stationQuery: string }) {
+  const info = STATION_DEPTH_MAP[stationQuery] ?? {
+    note: "지상 경부선 전용 선로 운행",
+    layers: [{ level: "지상", label: "1호선 (경부선 지상 승강장)", color: "#0052a4" }],
+  };
+
+  return (
+    <div className="mt-2.5 rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)]/70 p-2.5">
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-[length:var(--text-2xs)] font-extrabold text-[var(--text)]">
+          역사·선로 수직 단면
+        </span>
+        <span className="truncate text-[10px] font-medium text-[var(--text-muted)]">
+          {info.note}
+        </span>
+      </div>
+      <div className="space-y-1">
+        {info.layers.map((layer) => (
+          <div
+            key={`${layer.level}-${layer.label}`}
+            className="flex items-center gap-2 rounded-md bg-[var(--surface)]/80 px-2 py-1"
+          >
+            <span
+              className="w-8 shrink-0 rounded px-1 py-0.5 text-center text-[10px] font-extrabold text-white"
+              style={{
+                backgroundColor: layer.color,
+                opacity: layer.planned ? 0.78 : 1,
+              }}
+            >
+              {layer.level}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[var(--text)]">
+              {layer.label}
+              {layer.planned ? " (예정)" : ""}
+            </span>
+            {layer.depth && (
+              <span className="tnum shrink-0 text-[10px] font-bold text-[var(--text-muted)]">
+                {layer.depth}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

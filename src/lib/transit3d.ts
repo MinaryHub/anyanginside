@@ -184,6 +184,10 @@ const LINE4_CUM_M: number[] = (() => {
 })();
 
 export const LINE4_TOTAL_M = LINE4_CUM_M[LINE4_CUM_M.length - 1];
+/** 금정역 북측 4호선 지하 터널 포털 누적 거리 (m, 인덕원~포털: 지하 / 포털~금정: 지상) */
+export const LINE4_TUNNEL_PORTAL_M = 5820;
+/** 포털 통과 시 지상↔지하 경사 전환 구간 길이 (m) */
+export const LINE4_PORTAL_RAMP_M = 160;
 
 function nearestLine4CumM(lat: number, lng: number): number {
   let bestIdx = 0;
@@ -317,6 +321,39 @@ export function orientedChevronRing(
   return ring;
 }
 
+/**
+ * 진행 방향(headingDeg)으로 퍼져나가는 사다리꼴 전조등 원뿔 빔 링을 생성한다.
+ */
+export function orientedBeamRing(
+  lat: number,
+  lng: number,
+  headingDeg: number,
+  startForwardM: number,
+  endForwardM: number,
+  startWidthM: number,
+  endWidthM: number,
+  rightOffsetM = 0,
+): [number, number][] {
+  const rad = (headingDeg * Math.PI) / 180;
+  const sinH = Math.sin(rad);
+  const cosH = Math.cos(rad);
+  const sHalf = startWidthM * 0.5;
+  const eHalf = endWidthM * 0.5;
+  const pts: [number, number][] = [
+    [startForwardM, rightOffsetM - sHalf],
+    [startForwardM, rightOffsetM + sHalf],
+    [endForwardM, rightOffsetM + eHalf],
+    [endForwardM, rightOffsetM - eHalf],
+  ];
+  const ring: [number, number][] = pts.map(([f, r]) => {
+    const eastM = f * sinH + r * cosH;
+    const northM = f * cosH - r * sinH;
+    return [lng + eastM / METERS_PER_LNG, lat + northM / METERS_PER_LAT];
+  });
+  ring.push(ring[0]);
+  return ring;
+}
+
 const COMPASS_KO = ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"] as const;
 
 /** 방위각(0~360°, 북=0° 시계방향)을 한글 8방위 진행 방향으로 변환한다 */
@@ -364,6 +401,9 @@ export interface Vehicle3DBatch {
   shadows: GeoJSON.Feature[];
   extrusions: GeoJSON.Feature[];
   labels: GeoJSON.Feature[];
+  undergroundGlows?: GeoJSON.Feature[];
+  undergroundExtrusions?: GeoJSON.Feature[];
+  undergroundLabels?: GeoJSON.Feature[];
 }
 
 /**
@@ -573,6 +613,8 @@ export function appendBus3D(
  */
 const SUBWAY_CAR_COUNT = 8;
 
+type TrainUndergroundMode = "none" | "all" | "line4-portal";
+
 function renderTrainCars3D(
   batch: Vehicle3DBatch,
   synced: SyncedSubwayTrain[],
@@ -580,6 +622,7 @@ function renderTrainCars3D(
   lineName: "1호선" | "4호선",
   defaultStripeColor: string,
   zoomScale = 1,
+  undergroundMode: TrainUndergroundMode = "none",
 ): void {
   if (synced.length === 0) return;
 
@@ -598,7 +641,7 @@ function renderTrainCars3D(
     const roofStripeColor = isExpress ? "#dc2626" : defaultStripeColor;
     const bodyColor = "#f1f5f9";
 
-    const meta = {
+    const baseMeta = {
       kind: "subway",
       lineName,
       trainId: t.id,
@@ -610,6 +653,7 @@ function renderTrainCars3D(
     };
 
     let leadPos: LatLng | null = null;
+    let leadUnderground = false;
     let firstVisible = true;
 
     for (let c = 0; c < SUBWAY_CAR_COUNT; c++) {
@@ -618,105 +662,224 @@ function renderTrainCars3D(
       const sample = sampleFn(carDistM);
       if (!sample) continue;
 
+      let carUnderground = false;
+      let heightScale = 1;
+      if (undergroundMode === "all") {
+        carUnderground = true;
+        heightScale = 0.58;
+      } else if (undergroundMode === "line4-portal") {
+        if (carDistM <= LINE4_TUNNEL_PORTAL_M) {
+          carUnderground = true;
+          heightScale = 0.58;
+        } else {
+          carUnderground = false;
+          const rampT = Math.min(1, (carDistM - LINE4_TUNNEL_PORTAL_M) / LINE4_PORTAL_RAMP_M);
+          heightScale = 0.48 + 0.52 * rampT;
+        }
+      }
+
       const heading = isUp ? (sample.headingDown + 180) % 360 : sample.headingDown;
       const [lat, lng] = sample.pos;
       if (firstVisible) {
         leadPos = [lat, lng];
+        leadUnderground = carUnderground;
         firstVisible = false;
       }
 
-      // 1) 선로 위 그림자
-      batch.shadows.push({
-        type: "Feature",
-        properties: meta,
-        geometry: {
-          type: "Polygon",
-          coordinates: [
-            orientedBoxRing(lat, lng, heading, carL * 1.06, carW * 1.16, 0, trackOffsetM + 0.8 * s),
-          ],
-        },
-      });
+      const meta = { ...baseMeta, underground: carUnderground };
 
-      // 2) 은백색 3D 전동차 차체
-      batch.extrusions.push({
-        type: "Feature",
-        properties: { ...meta, color: bodyColor, base: 0.7 * H, height: 5.0 * H },
-        geometry: {
-          type: "Polygon",
-          coordinates: [orientedBoxRing(lat, lng, heading, carL, carW, 0, trackOffsetM)],
-        },
-      });
+      if (carUnderground) {
+        const ugGlows = (batch.undergroundGlows ??= []);
+        const ugExtrusions = (batch.undergroundExtrusions ??= []);
+        const Hu = H * heightScale;
 
-      // 3) 측면 객실 유리창 띠
-      batch.extrusions.push({
-        type: "Feature",
-        properties: { ...meta, color: "#1e293b", base: 2.4 * H, height: 4.15 * H },
-        geometry: {
-          type: "Polygon",
-          coordinates: [orientedBoxRing(lat, lng, heading, carL * 0.9, carW * 1.03, 0, trackOffsetM)],
-        },
-      });
-
-      // 4) 노선색 지붕 띠 및 냉방기 유닛
-      batch.extrusions.push({
-        type: "Feature",
-        properties: { ...meta, color: roofStripeColor, base: 5.0 * H, height: 6.1 * H },
-        geometry: {
-          type: "Polygon",
-          coordinates: [
-            orientedBoxRing(lat, lng, heading, carL * 0.94, carW * 0.88, 0, trackOffsetM),
-          ],
-        },
-      });
-      batch.extrusions.push({
-        type: "Feature",
-        properties: { ...meta, color: "#e2e8f0", base: 6.1 * H, height: 6.8 * H },
-        geometry: {
-          type: "Polygon",
-          coordinates: [
-            orientedBoxRing(lat, lng, heading, carL * 0.42, carW * 0.56, 0, trackOffsetM),
-          ],
-        },
-      });
-
-      // 5) 선두차 전조등 / 후미차 붉은 미등
-      if (c === 0) {
-        batch.extrusions.push({
+        // 1) 지하 터널 노선색 은은한 글로우 할로
+        ugGlows.push({
           type: "Feature",
-          properties: { ...meta, color: "#fde047", base: 1.5 * H, height: 3.4 * H },
+          properties: { ...meta, kind: "glow", color: roofStripeColor },
+          geometry: {
+            type: "Polygon",
+            coordinates: [orientedBoxRing(lat, lng, heading, carL * 1.18, carW * 1.45, 0, trackOffsetM)],
+          },
+        });
+
+        // 2) 선두차 진행 방향 전조등 원뿔 빔 (지하 주행 방향 시인성 극대화)
+        if (c === 0) {
+          ugGlows.push({
+            type: "Feature",
+            properties: { ...meta, kind: "beam", color: "#bae6fd" },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                orientedBeamRing(
+                  lat,
+                  lng,
+                  heading,
+                  carL * 0.45,
+                  carL * 2.15,
+                  carW * 0.72,
+                  carW * 2.1,
+                  trackOffsetM,
+                ),
+              ],
+            },
+          });
+        }
+
+        // 3) 반투명 홀로그램 고스트 3D 차체
+        ugExtrusions.push({
+          type: "Feature",
+          properties: { ...meta, color: "#bae6fd", base: 0.4 * Hu, height: 4.8 * Hu },
+          geometry: {
+            type: "Polygon",
+            coordinates: [orientedBoxRing(lat, lng, heading, carL, carW, 0, trackOffsetM)],
+          },
+        });
+
+        // 4) 노선색 지붕 띠
+        ugExtrusions.push({
+          type: "Feature",
+          properties: { ...meta, color: roofStripeColor, base: 4.8 * Hu, height: 6.1 * Hu },
+          geometry: {
+            type: "Polygon",
+            coordinates: [orientedBoxRing(lat, lng, heading, carL * 0.94, carW * 0.88, 0, trackOffsetM)],
+          },
+        });
+
+        // 5) 선두차 전조등 / 후미차 미등
+        if (c === 0) {
+          ugExtrusions.push({
+            type: "Feature",
+            properties: { ...meta, color: "#fef08a", base: 1.4 * Hu, height: 3.4 * Hu },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                orientedBoxRing(lat, lng, heading, carL * 0.16, carW * 0.94, carL * 0.48, trackOffsetM),
+              ],
+            },
+          });
+        } else if (c === SUBWAY_CAR_COUNT - 1) {
+          ugExtrusions.push({
+            type: "Feature",
+            properties: { ...meta, color: "#fb7185", base: 1.5 * Hu, height: 3.1 * Hu },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                orientedBoxRing(lat, lng, heading, carL * 0.14, carW * 0.9, -carL * 0.48, trackOffsetM),
+              ],
+            },
+          });
+        }
+      } else {
+        const Hs = H * heightScale;
+
+        // 1) 선로 위 그림자
+        batch.shadows.push({
+          type: "Feature",
+          properties: meta,
           geometry: {
             type: "Polygon",
             coordinates: [
-              orientedBoxRing(lat, lng, heading, carL * 0.14, carW * 0.92, carL * 0.48, trackOffsetM),
+              orientedBoxRing(lat, lng, heading, carL * 1.06, carW * 1.16, 0, trackOffsetM + 0.8 * s),
             ],
           },
         });
-      } else if (c === SUBWAY_CAR_COUNT - 1) {
+
+        // 2) 은백색 3D 전동차 차체
         batch.extrusions.push({
           type: "Feature",
-          properties: { ...meta, color: "#ef4444", base: 1.6 * H, height: 3.1 * H },
+          properties: { ...meta, color: bodyColor, base: 0.7 * Hs, height: 5.0 * Hs },
+          geometry: {
+            type: "Polygon",
+            coordinates: [orientedBoxRing(lat, lng, heading, carL, carW, 0, trackOffsetM)],
+          },
+        });
+
+        // 3) 측면 객실 유리창 띠
+        batch.extrusions.push({
+          type: "Feature",
+          properties: { ...meta, color: "#1e293b", base: 2.4 * Hs, height: 4.15 * Hs },
+          geometry: {
+            type: "Polygon",
+            coordinates: [orientedBoxRing(lat, lng, heading, carL * 0.9, carW * 1.03, 0, trackOffsetM)],
+          },
+        });
+
+        // 4) 노선색 지붕 띠 및 냉방기 유닛
+        batch.extrusions.push({
+          type: "Feature",
+          properties: { ...meta, color: roofStripeColor, base: 5.0 * Hs, height: 6.1 * Hs },
           geometry: {
             type: "Polygon",
             coordinates: [
-              orientedBoxRing(lat, lng, heading, carL * 0.12, carW * 0.88, -carL * 0.48, trackOffsetM),
+              orientedBoxRing(lat, lng, heading, carL * 0.94, carW * 0.88, 0, trackOffsetM),
             ],
           },
         });
+        batch.extrusions.push({
+          type: "Feature",
+          properties: { ...meta, color: "#e2e8f0", base: 6.1 * Hs, height: 6.8 * Hs },
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              orientedBoxRing(lat, lng, heading, carL * 0.42, carW * 0.56, 0, trackOffsetM),
+            ],
+          },
+        });
+
+        // 5) 선두차 전조등 / 후미차 붉은 미등
+        if (c === 0) {
+          batch.extrusions.push({
+            type: "Feature",
+            properties: { ...meta, color: "#fde047", base: 1.5 * Hs, height: 3.4 * Hs },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                orientedBoxRing(lat, lng, heading, carL * 0.14, carW * 0.92, carL * 0.48, trackOffsetM),
+              ],
+            },
+          });
+        } else if (c === SUBWAY_CAR_COUNT - 1) {
+          batch.extrusions.push({
+            type: "Feature",
+            properties: { ...meta, color: "#ef4444", base: 1.6 * Hs, height: 3.1 * Hs },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                orientedBoxRing(lat, lng, heading, carL * 0.12, carW * 0.88, -carL * 0.48, trackOffsetM),
+              ],
+            },
+          });
+        }
       }
     }
 
     if (leadPos) {
       const dirLabel = isUp ? "상행" : "하행";
       const prefix = isExpress ? `${lineName} 급행` : lineName;
-      batch.labels.push({
-        type: "Feature",
-        properties: {
-          ...meta,
-          label: `${prefix} ${dirLabel} · ${t.statusLabel}`,
-          bg: roofStripeColor,
-        },
-        geometry: { type: "Point", coordinates: [leadPos[1], leadPos[0]] },
-      });
+      if (leadUnderground && batch.undergroundLabels) {
+        batch.undergroundLabels.push({
+          type: "Feature",
+          properties: {
+            ...baseMeta,
+            underground: true,
+            label: `${prefix} 지하 · ${t.statusLabel}`,
+            bg: roofStripeColor,
+          },
+          geometry: { type: "Point", coordinates: [leadPos[1], leadPos[0]] },
+        });
+      } else {
+        batch.labels.push({
+          type: "Feature",
+          properties: {
+            ...baseMeta,
+            underground: leadUnderground,
+            label: `${prefix} ${dirLabel} · ${t.statusLabel}`,
+            bg: roofStripeColor,
+          },
+          geometry: { type: "Point", coordinates: [leadPos[1], leadPos[0]] },
+        });
+      }
     }
   }
 }
@@ -727,6 +890,7 @@ export function appendSubwayTrains3D(
   nowMs: number,
   zoomScale = 1,
   tracker?: SubwayTrackSync,
+  railUnderground = false,
 ): void {
   let synced: SyncedSubwayTrain[];
   if (tracker) {
@@ -752,12 +916,21 @@ export function appendSubwayTrains3D(
       .filter((t): t is SyncedSubwayTrain => t !== null && t.headDistM >= -350 && t.headDistM <= LINE1_TOTAL_M + 350);
   }
 
-  renderTrainCars3D(batch, synced, sampleLine1, "1호선", "#0052a4", zoomScale);
+  renderTrainCars3D(
+    batch,
+    synced,
+    sampleLine1,
+    "1호선",
+    "#0052a4",
+    zoomScale,
+    railUnderground ? "all" : "none",
+  );
 }
 
 /**
  * 실시간 4호선(과천선) 열차 위치(`trainsLine4`)를 `LINE4_TRACK_DOWN` 실측 선로 위
  * 하늘색(`#00a5de`) 지붕 띠 8량 편성 3D 전동차로 렌더링한다.
+ * 금정역 북측 터널 포털(`LINE4_TUNNEL_PORTAL_M`) 이북 구간은 지하 고스트 레이어로 분리한다.
  */
 export function appendLine4Trains3D(
   batch: Vehicle3DBatch,
@@ -790,7 +963,73 @@ export function appendLine4Trains3D(
       .filter((t): t is SyncedSubwayTrain => t !== null && t.headDistM >= -350 && t.headDistM <= LINE4_TOTAL_M + 350);
   }
 
-  renderTrainCars3D(batch, synced, sampleLine4, "4호선", "#00a5de", zoomScale);
+  renderTrainCars3D(batch, synced, sampleLine4, "4호선", "#00a5de", zoomScale, "line4-portal");
+}
+
+/**
+ * 금정역 북측 4호선(과천선) 지하 터널 포털 3D 구조물 및 라벨 GeoJSON.
+ */
+export function buildLine4TunnelPortalGeoJSON(): GeoJSON.FeatureCollection {
+  const sample = sampleLine4(LINE4_TUNNEL_PORTAL_M);
+  if (!sample) return { type: "FeatureCollection", features: [] };
+  const [lat, lng] = sample.pos;
+  const h = sample.headingDown;
+  return {
+    type: "FeatureCollection",
+    features: [
+      // 어두운 터널 내부 입구면
+      {
+        type: "Feature",
+        properties: { kind: "portal-mouth", color: "#0f172a", base: 0.1, height: 6.2 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [orientedBoxRing(lat, lng, h, 14, 16, -6, 0)],
+        },
+      },
+      // 좌측 콘크리트 날개벽
+      {
+        type: "Feature",
+        properties: { kind: "portal-wall", color: "#64748b", base: 0, height: 9.6 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [orientedBoxRing(lat, lng, h, 18, 2.6, 0, -9.2)],
+        },
+      },
+      // 우측 콘크리트 날개벽
+      {
+        type: "Feature",
+        properties: { kind: "portal-wall", color: "#64748b", base: 0, height: 9.6 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [orientedBoxRing(lat, lng, h, 18, 2.6, 0, 9.2)],
+        },
+      },
+      // 상부 콘크리트 문형(린텔) 지붕
+      {
+        type: "Feature",
+        properties: { kind: "portal-roof", color: "#475569", base: 6.2, height: 9.6 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [orientedBoxRing(lat, lng, h, 16, 21, 0, 0)],
+        },
+      },
+      // 4호선 하늘색 상단 띠
+      {
+        type: "Feature",
+        properties: { kind: "portal-stripe", color: "#00a5de", base: 9.6, height: 10.5 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [orientedBoxRing(lat, lng, h, 15.5, 21.2, 0, 0)],
+        },
+      },
+      // 포털 안내 라벨
+      {
+        type: "Feature",
+        properties: { kind: "portal-label", name: "4호선 지하 터널 입구" },
+        geometry: { type: "Point", coordinates: [lng, lat] },
+      },
+    ],
+  };
 }
 
 export function buildLine1TrackGeoJSON(): GeoJSON.FeatureCollection {
