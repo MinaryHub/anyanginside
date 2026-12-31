@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Icon, { LAYER_ICON } from "@/components/Icon";
 import type { AnyangSpecialVisualState } from "@/lib/anyangSpecial";
 import {
@@ -86,6 +87,7 @@ export default function LayerControl3D({
   onChangeQuality,
   mapEngine,
   onChangeMapEngine,
+  onCopyShareUrl,
 }: {
   open: boolean;
   onClose: () => void;
@@ -101,7 +103,9 @@ export default function LayerControl3D({
   onChangeQuality: (q: QualityTier) => void;
   mapEngine: MapEngineMode;
   onChangeMapEngine: (next: MapEngineMode) => void;
+  onCopyShareUrl?: () => Promise<boolean> | boolean;
 }) {
+  const [copied, setCopied] = useState(false);
   if (!open) return null;
 
   const sunDate = sunTimeMinutes != null ? kstMinutesToTodayDate(sunTimeMinutes) : new Date();
@@ -381,6 +385,29 @@ export default function LayerControl3D({
               </div>
             </div>
           </>
+        )}
+
+        {onCopyShareUrl && (
+          <div className="border-t border-[var(--border)] pt-3">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await onCopyShareUrl();
+                if (ok) {
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 2200);
+                }
+              }}
+              className={`press flex w-full items-center justify-center gap-1.5 rounded-[var(--radius)] border px-3 py-2 text-[12px] font-extrabold transition ${
+                copied
+                  ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--brand)]"
+              }`}
+            >
+              <span>{copied ? "✓" : "🔗"}</span>
+              <span>{copied ? "현재 3D 시점 링크 복사됨" : "현재 3D 시점 링크 복사"}</span>
+            </button>
+          </div>
         )}
       </div>
     </section>

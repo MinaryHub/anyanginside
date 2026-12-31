@@ -53,9 +53,11 @@ import {
 } from "@/lib/transit3d";
 import {
   ANYANG_9_VIEWS,
+  ANYANG_ICY_HOTSPOTS,
   ANYANG_LIFE_ZONES,
   ANYANG_RIVER_POINTS,
   ANYANG_SAFE_HOME_ROUTES,
+  ANYANG_SNOW_BOXES,
   APAP_ARTWORKS,
   DEFAULT_SPECIAL_VISUAL,
   PYEONGCHON_REDEV_DISTRICTS,
@@ -71,8 +73,10 @@ import {
   buildRedevDistrictsGeoJSON,
   buildRiverPointsGeoJSON,
   buildSafeHomeGeoJSON,
+  buildWinterSafetyGeoJSON,
   deriveRiverSafetyStatus,
   isSnowPrecip,
+  isWinterSafetyActive,
   resolveRiverSeason,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
@@ -118,6 +122,7 @@ import {
   isWebGLSupported,
   kakaoLevelToZoom,
   resolveLightingMood,
+  resolvePowerBudget,
   resolveQuality,
   zoomToKakaoLevel,
   type CameraPreset,
@@ -945,6 +950,12 @@ export interface Map3DProps {
   cameraPreset: { preset: CameraPreset; seq: number } | null;
   cameraCommand: { kind: "pitch" | "resetNorth"; value?: number; seq: number } | null;
   focusTarget: FocusTarget3D | null;
+  initialCamera?: {
+    hasExplicitView: boolean;
+    zoom3d: number | null;
+    pitch: number;
+    bearing: number;
+  };
   pickedBuilding: PickedBuilding | null;
   selectedFutureRailLineId?: FutureRailLineId | null;
   selectedFutureRailStationId?: string | null;
@@ -1251,6 +1262,7 @@ export default function Map3D(props: Map3DProps) {
   const undergroundWebglRef = useRef<UndergroundWebGLLayer | null>(null);
   const busRafRef = useRef<number | null>(null);
   const lastVehicleDrawRef = useRef<number>(0);
+  const lowBatteryRef = useRef<boolean>(false);
   const renderVehiclesRef = useRef<(() => void) | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [hoverTip, setHoverTip] = useState<{
@@ -1260,6 +1272,42 @@ export default function Map3D(props: Map3DProps) {
     subtitle?: string;
     accent?: string;
   } | null>(null);
+
+  useEffect(() => {
+    type BatteryLike = {
+      charging: boolean;
+      level: number;
+      addEventListener?: (type: string, fn: () => void) => void;
+      removeEventListener?: (type: string, fn: () => void) => void;
+    };
+    const nav =
+      typeof navigator !== "undefined"
+        ? (navigator as Navigator & { getBattery?: () => Promise<BatteryLike> })
+        : null;
+    if (!nav?.getBattery) return;
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+    nav
+      .getBattery()
+      .then((bat) => {
+        if (disposed) return;
+        const sync = () => {
+          lowBatteryRef.current = !bat.charging && bat.level <= 0.22;
+        };
+        sync();
+        bat.addEventListener?.("chargingchange", sync);
+        bat.addEventListener?.("levelchange", sync);
+        cleanup = () => {
+          bat.removeEventListener?.("chargingchange", sync);
+          bat.removeEventListener?.("levelchange", sync);
+        };
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  }, []);
 
   // ── 1. MapLibre GL 초기화 ──────────────────────────────────────────
   useEffect(() => {
@@ -1285,8 +1333,12 @@ export default function Map3D(props: Map3DProps) {
 
         const initSpec = resolveQuality(latestRef.current.quality);
         const initialCenter = latestRef.current.center;
-        const initialZoom = kakaoLevelToZoom(latestRef.current.level);
+        const initCam = latestRef.current.initialCamera;
+        const initialZoom = initCam?.zoom3d ?? kakaoLevelToZoom(latestRef.current.level);
+        const initPitch = initCam?.pitch ?? 42;
+        const initBearing = initCam?.bearing ?? -16;
         const isCityOverview =
+          !initCam?.hasExplicitView &&
           !latestRef.current.fitBounds &&
           Math.abs(initialCenter.lat - 37.396) < 0.002 &&
           Math.abs(initialCenter.lng - 126.938) < 0.002 &&
@@ -1302,8 +1354,8 @@ export default function Map3D(props: Map3DProps) {
           style,
           center: [initialCenter.lng, initialCenter.lat],
           zoom: initialZoom,
-          pitch: 42,
-          bearing: -16,
+          pitch: initPitch,
+          bearing: initBearing,
           maxPitch: 64,
           minZoom: MAP_MIN_ZOOM,
           maxZoom: MAP_MAX_ZOOM,
@@ -1688,6 +1740,10 @@ export default function Map3D(props: Map3DProps) {
           map.addSource("river-points-src", {
             type: "geojson",
             data: buildRiverPointsGeoJSON(),
+          });
+          map.addSource("winter-safety-src", {
+            type: "geojson",
+            data: buildWinterSafetyGeoJSON(),
           });
           map.addSource("bus-routes-src", { type: "geojson", data: emptyFC() });
           map.addSource("vehicles-shadow-src", { type: "geojson", data: emptyFC() });
@@ -2197,7 +2253,7 @@ export default function Map3D(props: Map3DProps) {
             tileSize: 256,
             minzoom: 11,
             maxzoom: 16,
-            bounds: [126.9, 37.28, 127.08, 37.44],
+            bounds: [126.84, 37.33, 127.03, 37.47],
           });
           // ── 4호선(과천선) 지하 터널 회랑 — GITS 교통혼잡도 아래·3D 건물 아래에 배치해 도로 혼잡도 가림 없음 ──
           const initTransitPre = latestRef.current.activeLayers.transit ? "visible" : "none";
@@ -2783,6 +2839,46 @@ export default function Map3D(props: Map3DProps) {
               paint: {
                 "line-color": "#facc15",
                 "line-width": 3.4,
+                "line-opacity": 0.95,
+              },
+            },
+            beforeBuildings,
+          );
+          const initWinterSafetyVis = isWinterSafetyActive(
+            initSv.winterSafety,
+            latestRef.current.weatherPrecip,
+            latestRef.current.weatherNow?.temp,
+            latestRef.current.weatherRain1h,
+          )
+            ? "visible"
+            : "none";
+          map.addLayer(
+            {
+              id: "winter-safety-glow",
+              type: "line",
+              source: "winter-safety-src",
+              filter: ["==", ["get", "kind"], "corridor"],
+              layout: { visibility: initWinterSafetyVis, "line-cap": "round", "line-join": "round" },
+              paint: {
+                "line-color": "#38bdf8",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 9, 16, 15],
+                "line-blur": 5,
+                "line-opacity": 0.44,
+              },
+            },
+            beforeBuildings,
+          );
+          map.addLayer(
+            {
+              id: "winter-safety-line",
+              type: "line",
+              source: "winter-safety-src",
+              filter: ["==", ["get", "kind"], "corridor"],
+              layout: { visibility: initWinterSafetyVis, "line-cap": "butt", "line-join": "round" },
+              paint: {
+                "line-color": "#f59e0b",
+                "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.0, 16, 5.0],
+                "line-dasharray": [2.0, 1.3],
                 "line-opacity": 0.95,
               },
             },
@@ -3539,6 +3635,8 @@ export default function Map3D(props: Map3DProps) {
               "text-size": ["case", ["get", "isAnyang"], 12, 10.5],
               "text-offset": [0, 1.35],
               "text-anchor": "top",
+              "text-padding": 4,
+              "symbol-sort-key": 0,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3571,6 +3669,8 @@ export default function Map3D(props: Map3DProps) {
               "text-size": ["case", ["get", "isAnyang"], 12, 10.5],
               "text-offset": [0, 1.35],
               "text-anchor": "top",
+              "text-padding": 4,
+              "symbol-sort-key": 0,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3590,11 +3690,11 @@ export default function Map3D(props: Map3DProps) {
             type: "symbol",
             source: "line4-track-src",
             filter: ["==", ["get", "underground"], true],
-            minzoom: 13.0,
+            minzoom: 13.4,
             layout: {
               visibility: initTransitVis,
               "symbol-placement": "line",
-              "symbol-spacing": 420,
+              "symbol-spacing": 520,
               "text-field": ["get", "depthLabel"],
               "text-font": ["Noto Sans Regular"],
               "text-size": 10.5,
@@ -3666,6 +3766,7 @@ export default function Map3D(props: Map3DProps) {
               ],
               "text-offset": [0, 1.3],
               "text-anchor": "top",
+              "text-padding": 4,
               "text-font": ["Noto Sans Regular"],
               "symbol-sort-key": ["case", ["==", ["get", "inAnyang"], 1], 1, 2],
             },
@@ -3679,11 +3780,11 @@ export default function Map3D(props: Map3DProps) {
             id: "future-rail-line-labels",
             type: "symbol",
             source: "future-rail-lines-src",
-            minzoom: 12.6,
+            minzoom: 13.0,
             layout: {
               visibility: initFutureRailVis,
               "symbol-placement": "line",
-              "symbol-spacing": 440,
+              "symbol-spacing": 520,
               "text-field": ["get", "depthLabel"],
               "text-font": ["Noto Sans Regular"],
               "text-size": 10.5,
@@ -3725,13 +3826,14 @@ export default function Map3D(props: Map3DProps) {
             id: "vision-hubs-labels",
             type: "symbol",
             source: "vision-hubs-src",
-            minzoom: 10.8,
+            minzoom: 11.4,
             layout: {
               visibility: initVisionVis,
               "text-field": ["get", "title"],
               "text-size": ["case", ["==", ["get", "selected"], 1], 12.6, 11.5],
               "text-offset": [0, 1.4],
               "text-anchor": "top",
+              "text-padding": 6,
               "text-font": ["Noto Sans Regular"],
               "symbol-sort-key": ["case", ["==", ["get", "selected"], 1], 0, 1],
             },
@@ -3748,13 +3850,16 @@ export default function Map3D(props: Map3DProps) {
             type: "symbol",
             source: "indeogwon-quad-src",
             filter: ["==", ["get", "kind"], "center"],
-            minzoom: 12.0,
+            minzoom: 13.2,
             layout: {
               visibility: initQuadVis,
               "text-field": ["get", "name"],
               "text-size": 11.4,
               "text-offset": [0, -1.9],
               "text-anchor": "bottom",
+              "text-padding": 5,
+              "text-optional": true,
+              "symbol-sort-key": 2,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3779,13 +3884,15 @@ export default function Map3D(props: Map3DProps) {
             id: "apap-artworks-labels",
             type: "symbol",
             source: "apap-artworks-src",
-            minzoom: 13.5,
+            minzoom: 14.1,
             layout: {
               visibility: initApapVis,
               "text-field": ["get", "title"],
               "text-size": 10.6,
               "text-offset": [0, 1.15],
               "text-anchor": "top",
+              "text-padding": 3,
+              "symbol-sort-key": 3,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3811,13 +3918,15 @@ export default function Map3D(props: Map3DProps) {
             id: "anyang9-labels",
             type: "symbol",
             source: "anyang9-src",
-            minzoom: 11.2,
+            minzoom: 12.0,
             layout: {
               visibility: initAnyang9Vis,
               "text-field": ["get", "shortName"],
               "text-size": 11.2,
               "text-offset": [0, 1.2],
               "text-anchor": "top",
+              "text-padding": 4,
+              "symbol-sort-key": 2,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3831,11 +3940,13 @@ export default function Map3D(props: Map3DProps) {
             type: "symbol",
             source: "redev-districts-src",
             filter: ["==", ["get", "kind"], "label"],
-            minzoom: 12.2,
+            minzoom: 12.6,
             layout: {
               visibility: initRedevVis,
               "text-field": ["get", "label"],
               "text-size": 11.5,
+              "text-padding": 4,
+              "symbol-sort-key": 2,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3849,11 +3960,13 @@ export default function Map3D(props: Map3DProps) {
             type: "symbol",
             source: "life-rhythm-src",
             filter: ["==", ["get", "kind"], "label"],
-            minzoom: 11.4,
+            minzoom: 12.8,
             layout: {
               visibility: initLifeVis,
               "text-field": ["get", "name"],
               "text-size": 11.2,
+              "text-padding": 5,
+              "symbol-sort-key": 3,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
@@ -3915,19 +4028,70 @@ export default function Map3D(props: Map3DProps) {
             id: "river-points-labels",
             type: "symbol",
             source: "river-points-src",
-            minzoom: 12.6,
+            minzoom: 13.2,
             layout: {
               visibility: initRiverPtsVis,
               "text-field": ["get", "name"],
               "text-size": 10.6,
               "text-offset": [0, 1.15],
               "text-anchor": "top",
+              "text-padding": 4,
+              "symbol-sort-key": 3,
               "text-font": ["Noto Sans Regular"],
             },
             paint: {
               "text-color": darkInitMood ? "#bae6fd" : "#075985",
               "text-halo-color": labelHaloInit,
               "text-halo-width": 2.0,
+            },
+          });
+          map.addLayer({
+            id: "winter-safety-snowbox",
+            type: "circle",
+            source: "winter-safety-src",
+            filter: ["==", ["get", "kind"], "snowbox"],
+            minzoom: 12.8,
+            layout: { visibility: initWinterSafetyVis },
+            paint: {
+              "circle-color": "#f97316",
+              "circle-radius": 4.5,
+              "circle-stroke-width": 1.8,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+          map.addLayer({
+            id: "winter-safety-points",
+            type: "circle",
+            source: "winter-safety-src",
+            filter: ["==", ["get", "kind"], "hotspot"],
+            layout: { visibility: initWinterSafetyVis },
+            paint: {
+              "circle-color": "#0284c7",
+              "circle-radius": 6.8,
+              "circle-stroke-width": 2.4,
+              "circle-stroke-color": "#fde047",
+            },
+          });
+          map.addLayer({
+            id: "winter-safety-labels",
+            type: "symbol",
+            source: "winter-safety-src",
+            filter: ["==", ["get", "kind"], "hotspot"],
+            minzoom: 12.2,
+            layout: {
+              visibility: initWinterSafetyVis,
+              "text-field": ["concat", "❄️ 결빙주의 · ", ["get", "name"]],
+              "text-size": 10.8,
+              "text-offset": [0, 1.25],
+              "text-anchor": "top",
+              "text-padding": 4,
+              "symbol-sort-key": 1,
+              "text-font": ["Noto Sans Regular"],
+            },
+            paint: {
+              "text-color": darkInitMood ? "#fde68a" : "#92400e",
+              "text-halo-color": labelHaloInit,
+              "text-halo-width": 2.2,
             },
           });
 
@@ -4208,6 +4372,9 @@ export default function Map3D(props: Map3DProps) {
             "life-rhythm-labels",
             "safe-home-center",
             "safe-home-center-label",
+            "winter-safety-points",
+            "winter-safety-labels",
+            "winter-safety-snowbox",
             "river-points-dots",
             "river-points-labels",
             "trails-anchors-dots",
@@ -4231,6 +4398,7 @@ export default function Map3D(props: Map3DProps) {
             "future-rail-line",
             "trails-line",
             "safe-home-line",
+            "winter-safety-line",
             "redev-districts-fill",
           ];
           const priorityRank = new Map<string, number>(
@@ -4620,6 +4788,29 @@ export default function Map3D(props: Map3DProps) {
                 accent: "#0ea5e9",
               });
             } else if (
+              lid === "winter-safety-points" ||
+              lid === "winter-safety-labels" ||
+              lid === "winter-safety-line"
+            ) {
+              const spot = ANYANG_ICY_HOTSPOTS.find((it) => it.id === propsObj.id);
+              setHoverTip({
+                x,
+                y,
+                title: spot ? `❄️ 결빙주의 · ${spot.name}` : String(propsObj.name ?? "결빙 취약구간"),
+                subtitle: spot
+                  ? `${spot.riskType} · 클릭해 결빙 정보·${spot.cctvName} CCTV 보기`
+                  : "클릭해 결빙 위험 요인·노면 CCTV 보기",
+                accent: "#f59e0b",
+              });
+            } else if (lid === "winter-safety-snowbox") {
+              setHoverTip({
+                x,
+                y,
+                title: String(propsObj.name ?? "제설함"),
+                subtitle: "염화칼슘 제설함 · 클릭해 인근 결빙구간·노면 CCTV 보기",
+                accent: "#f97316",
+              });
+            } else if (
               lid === "trails-anchors-dots" ||
               lid === "trails-anchors-labels" ||
               lid === "trails-line"
@@ -4804,6 +4995,32 @@ export default function Map3D(props: Map3DProps) {
             if (lid === "river-points-dots" || lid === "river-points-labels") {
               const rv = ANYANG_RIVER_POINTS.find((it) => it.id === propsObj.id);
               if (rv) p.onSelectSpecial?.({ kind: "river", item: rv });
+              return;
+            }
+            if (
+              lid === "winter-safety-points" ||
+              lid === "winter-safety-labels" ||
+              lid === "winter-safety-line" ||
+              lid === "winter-safety-snowbox"
+            ) {
+              const direct = ANYANG_ICY_HOTSPOTS.find((it) => it.id === propsObj.id);
+              if (direct) {
+                p.onSelectSpecial?.({ kind: "winter", item: direct });
+                return;
+              }
+              const box = ANYANG_SNOW_BOXES.find((it) => it.id === propsObj.id);
+              if (box) {
+                let nearest = ANYANG_ICY_HOTSPOTS[0];
+                let bestD = Infinity;
+                for (const h of ANYANG_ICY_HOTSPOTS) {
+                  const d = (h.lat - box.lat) ** 2 + (h.lng - box.lng) ** 2;
+                  if (d < bestD) {
+                    bestD = d;
+                    nearest = h;
+                  }
+                }
+                if (nearest) p.onSelectSpecial?.({ kind: "winter", item: nearest });
+              }
               return;
             }
             if (
@@ -5723,6 +5940,25 @@ export default function Map3D(props: Map3DProps) {
     if (map.getLayer("anyang-border-line")) {
       map.setPaintProperty("anyang-border-line", "line-color", moodSpec.borderCore);
     }
+
+    // 7) 겨울철 상습 결빙 취약구간 · 제설함 안전 레이어 가시성 동기화
+    const winterSafetyVis = isWinterSafetyActive(
+      sv.winterSafety,
+      p.weatherPrecip,
+      p.weatherNow?.temp,
+      p.weatherRain1h,
+    )
+      ? "visible"
+      : "none";
+    for (const lid of [
+      "winter-safety-glow",
+      "winter-safety-line",
+      "winter-safety-snowbox",
+      "winter-safety-points",
+      "winter-safety-labels",
+    ]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", winterSafetyVis);
+    }
   };
 
   // ── 3. 모든 공공데이터 레이어 GeoJSON 동기화 ──────────────────────
@@ -5961,13 +6197,24 @@ export default function Map3D(props: Map3DProps) {
         : emptyFC(),
     );
 
-    // 3-8) 쉼터·도서관·안양사랑페이 (도서관은 단독 필터 activeLayers.library 로 제어)
+    // 3-8) 쉼터·도서관·안양사랑페이 (도서관은 단독 필터 activeLayers.library 로 제어, 강설·한파 시 한파쉼터 자동 표시)
+    const winterSafetyOn = isWinterSafetyActive(
+      p.specialVisual?.winterSafety,
+      p.weatherPrecip,
+      p.weatherNow?.temp,
+      p.weatherRain1h,
+    );
+    const visibleShelters = p.activeLayers.civic
+      ? p.shelters
+      : winterSafetyOn
+        ? p.shelters.filter((s) => s.kind === "cold")
+        : [];
     setSrc(
       "shelters-src",
-      p.activeLayers.civic
+      visibleShelters.length > 0
         ? {
             type: "FeatureCollection",
-            features: p.shelters.map((s) => ({
+            features: visibleShelters.map((s) => ({
               type: "Feature",
               properties: { id: s.id, name: s.name },
               geometry: { type: "Point", coordinates: [s.lng, s.lat] },
@@ -6813,7 +7060,15 @@ export default function Map3D(props: Map3DProps) {
               subwaySyncRef.current?.hasActive() ||
               subwaySync4Ref.current?.hasActive()),
         );
-        const minInterval = busMarksRef.current.size > 80 ? 75 : 50;
+        if (document.hidden) {
+          busRafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+        const budget = resolvePowerBudget(cur.quality, lowBatteryRef.current);
+        const minInterval =
+          busMarksRef.current.size > 80
+            ? budget.vehicleBusyIntervalMs
+            : budget.vehicleMinIntervalMs;
         if (t - lastVehicleDrawRef.current < minInterval) {
           busRafRef.current = requestAnimationFrame(tick);
           return;
@@ -7035,6 +7290,7 @@ export default function Map3D(props: Map3DProps) {
       ["life-rhythm-labels", "#f8fafc", "#0f172a"],
       ["safe-home-center-label", "#e0f2fe", "#0369a1"],
       ["river-points-labels", "#bae6fd", "#075985"],
+      ["winter-safety-labels", "#fde68a", "#92400e"],
       ["line4-portal-label", "#7dd3fc", "#0369a1"],
       ["line4-underground-label", "#7dd3fc", "#0369a1"],
     ];
@@ -7095,6 +7351,10 @@ export default function Map3D(props: Map3DProps) {
     activeLayers,
     dong3dMetric,
     pickedBuilding,
+    specialVisual.winterSafety,
+    weatherPrecip,
+    weatherNow,
+    weatherRain1h,
   ]);
 
   // 실시간 3D 버스 · 1·4호선 전동차 · 안양 상공 항공기 위치·경로 갱신 반영
@@ -7426,6 +7686,7 @@ export default function Map3D(props: Map3DProps) {
         lightingMood={lightingMood}
         sunTimeMinutes={sunTimeMinutes}
         sheetOpen={sheetOpen}
+        quality={quality}
       />
       {hoverTip && (
         <div

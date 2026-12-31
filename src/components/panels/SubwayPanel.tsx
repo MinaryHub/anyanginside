@@ -154,6 +154,7 @@ export default function SubwayPanel({
   const activeCount = d?.trains?.length ?? (d ? d.up.length + d.down.length : 0);
   const missingKey = Boolean(!activeRes?.ok && activeRes?.notice?.includes("SEOUL_SUBWAY_KEY"));
   const isTransfer = selectedMeta.lineName === "1·4호선";
+  const isEstimated = d?.source === "schedule-est";
   const lineColor = selectedMeta.lineName === "4호선" ? "#00A5DE" : "#0052A4";
   const upSub = isTransfer
     ? "서울·사당 방면"
@@ -170,7 +171,12 @@ export default function SubwayPanel({
     <Section
       title={`${selectedMeta.lineName} ${selectedMeta.name}`}
       right={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {isEstimated && (
+            <span className="rounded-full bg-[var(--warn-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--warn)]">
+              시간표 추정
+            </span>
+          )}
           {d && activeCount > 0 && (
             <span className="tnum text-[length:var(--text-2xs)] font-bold text-[var(--text-muted)]">
               구간 {activeCount}편성
@@ -183,7 +189,7 @@ export default function SubwayPanel({
           >
             역 위치 ↗
           </button>
-          <LiveDot live={!!activeRes?.ok && activeCount > 0} />
+          <LiveDot live={!!activeRes?.ok && activeCount > 0} stale={isEstimated || !!activeRes?.notice} />
         </div>
       }
     >

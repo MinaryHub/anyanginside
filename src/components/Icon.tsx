@@ -322,11 +322,11 @@ export const LAYER_ICON: Record<PublicLayerId, IconName> = {
 
 export const PRESET_ICON: Record<string, IconName> = {
   city: "map",
-  baegun: "waves",
-  naeson: "city",
-  gocheon: "landmark",
-  wangsong: "train",
-  moraksan: "mountain",
+  cityhall: "landmark",
+  anyangst: "train",
+  artpark: "sparkles",
+  beomgye: "city",
+  byeongmokan: "mountain",
 };
 
 export const MOOD_ICON: Record<LightingMood, IconName> = {

@@ -25,15 +25,29 @@ export default function Map3DLegend({
   activeFilters = [],
   dongMetric,
   hasTraffic,
+  winterSafetyActive = false,
 }: {
   layers: PublicLayerState;
   activeFilters?: MapFilterId[];
   dongMetric: Dong3DMetric;
   hasTraffic: boolean;
+  winterSafetyActive?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
   const sections: LegendEntry[] = [];
+
+  if (winterSafetyActive) {
+    sections.push({
+      key: "winterSafety",
+      title: "겨울 안전 (결빙·제설)",
+      items: [
+        { color: "#f59e0b", label: "결빙 취약구간", shape: "dashed" },
+        { color: "#f97316", label: "제설함", shape: "dot" },
+        { color: "#0284c7", label: "한파쉼터", shape: "dot" },
+      ],
+    });
+  }
 
   if (layers.dong3d) {
     const meta = DONG_METRIC_META[dongMetric];

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   ANYANG_9_VIEWS,
+  ANYANG_ICY_HOTSPOTS,
   ANYANG_RIVER_POINTS,
   ANYANG_SAFE_HOME_ROUTES,
   APAP_ARTWORKS,
@@ -11,6 +12,7 @@ import {
   SMART_CITY_CENTER,
   deriveRiverSafetyStatus,
   isSnowPrecip,
+  isWinterSafetyActive,
   resolveRiverSeason,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
@@ -60,6 +62,7 @@ export interface AnyangShowcaseDrawerProps {
   onSetSunTimeMinutes: (minutes: number | null) => void;
   onEnableFilter: (id: "anyang9" | "redev" | "futureRail" | "vision" | "transit") => void;
   onSelectSpecial: (item: AnyangSpecialSelection) => void;
+  onOpenCctvByGitsId?: (gitsId: string) => void;
   rain1hMm?: number | null;
   alertsCount?: number;
   weatherPrecip?: string | null;
@@ -76,6 +79,7 @@ export default function AnyangShowcaseDrawer({
   onSetSunTimeMinutes,
   onEnableFilter,
   onSelectSpecial,
+  onOpenCctvByGitsId,
   rain1hMm = null,
   alertsCount = 0,
   weatherPrecip = null,
@@ -91,6 +95,12 @@ export default function AnyangShowcaseDrawer({
       : resolveRiverSeason(visual.riverSeason);
   const seasonMeta = RIVER_SEASON_PALETTES[resolvedSeason];
   const safety = deriveRiverSafetyStatus(rain1hMm, alertsCount, weatherPrecip, weatherTemp);
+  const winterSafetyOn = isWinterSafetyActive(
+    visual.winterSafety,
+    weatherPrecip,
+    weatherTemp,
+    rain1hMm,
+  );
 
   const handleManghaeamSunset = () => {
     const mang = ANYANG_9_VIEWS.find((v) => v.isSunsetView) ?? ANYANG_9_VIEWS[3];
@@ -461,6 +471,76 @@ export default function AnyangShowcaseDrawer({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[var(--text-faint)]">
+                  ❄️ 겨울철 상습 결빙구간 · 제설함 · 노면 CCTV
+                </span>
+                <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                  {winterSafetyOn ? "표시 중" : "대기"}
+                </span>
+              </div>
+              <div className="mb-2 grid grid-cols-3 gap-1 rounded-[var(--radius)] bg-[var(--surface-2)] p-1">
+                {(
+                  [
+                    { id: "auto", label: "자동(강설시)" },
+                    { id: "on", label: "항상 표시" },
+                    { id: "off", label: "끄기" },
+                  ] as const
+                ).map((opt) => {
+                  const active = (visual.winterSafety ?? "auto") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChangeVisual({ winterSafety: opt.id })}
+                      className={`press rounded-lg py-1.5 text-[10.5px] font-bold transition ${
+                        active
+                          ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                          : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {ANYANG_ICY_HOTSPOTS.map((spot) => (
+                  <div
+                    key={spot.id}
+                    className="flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-[var(--surface)]/85 px-2.5 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeVisual({ winterSafety: "on" });
+                        onFlyTo({ lat: spot.lat, lng: spot.lng, zoom: 15.2, pitch: 55 });
+                        onSelectSpecial({ kind: "winter", item: spot });
+                      }}
+                      className="press min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-[11.5px] font-extrabold text-[var(--text)]">
+                        {spot.name}
+                      </div>
+                      <div className="truncate text-[10px] text-[var(--text-muted)]">
+                        {spot.dong} · {spot.riskType}
+                      </div>
+                    </button>
+                    {onOpenCctvByGitsId && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCctvByGitsId(spot.cctvGitsId)}
+                        className="press shrink-0 rounded-full border border-sky-400/50 bg-sky-500/12 px-2 py-1 text-[10px] font-extrabold text-sky-700 dark:text-sky-300"
+                      >
+                        📹 노면 CCTV
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
 

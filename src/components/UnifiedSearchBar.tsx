@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import Icon, { type IconName } from "@/components/Icon";
+import Icon, { PRESET_ICON, type IconName } from "@/components/Icon";
 import Logo from "@/components/Logo";
 import { swrFetcher } from "@/lib/fetcher";
 import { formatDistance } from "@/lib/format";
@@ -917,9 +917,14 @@ export default function UnifiedSearchBar({
                         onSelectPreset(preset);
                         setOpen(false);
                       }}
-                      className="press rounded-[var(--radius-full)] border border-[var(--border)] bg-[var(--surface-2)]/70 px-3 py-1.5 text-[11.5px] font-bold text-[var(--text)] hover:border-[var(--text-faint)]"
+                      className="press inline-flex items-center gap-1.5 rounded-[var(--radius-full)] border border-[var(--border)] bg-[var(--surface-2)]/70 px-3 py-1.5 text-[11.5px] font-bold text-[var(--text)] hover:border-[var(--text-faint)]"
                     >
-                      {preset.label}
+                      <Icon
+                        name={PRESET_ICON[preset.id] ?? "map"}
+                        size={13}
+                        className="text-[var(--brand)]"
+                      />
+                      <span>{preset.label}</span>
                     </button>
                   ))}
                 </div>

@@ -1,22 +1,19 @@
 import { after } from "next/server";
-import { ok, fail } from "@/lib/fetcher";
-import { ANYANG_STATION, ANYANG_STATIONS_LIST, fetchAnyangSubway } from "@/lib/subway";
+import { ok } from "@/lib/fetcher";
+import {
+  ANYANG_STATIONS_LIST,
+  buildScheduleEstimatedSubway,
+  fetchAnyangSubway,
+  isQuotaOrUpstreamSubwayError,
+} from "@/lib/subway";
 import { fetchWithSharedCache } from "@/lib/sharedCache";
 import type { SubwayPayload } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-const EMPTY = (stationName: string = ANYANG_STATION.name, lineName: string = ANYANG_STATION.lineName): SubwayPayload => ({
-  stationName,
-  lineName,
-  lat: ANYANG_STATION.lat,
-  lng: ANYANG_STATION.lng,
-  up: [],
-  down: [],
-  source: "seoul-sample",
-  updatedAt: new Date().toISOString(),
-});
+/** 서울시 지하철 OpenAPI 일일 한도(ERROR-337) 도달 시 15분간 시간표 추정으로 우회 */
+let seoulQuotaCooldownUntil = 0;
 
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
@@ -25,9 +22,20 @@ export async function GET(req: Request) {
   const key = process.env.SEOUL_SUBWAY_KEY;
 
   if (!key) {
-    return fail(
-      EMPTY(meta.name, meta.lineName),
-      "SEOUL_SUBWAY_KEY 가 설정되지 않았습니다. data.seoul.go.kr 에서 실시간 지하철 도착정보 인증키를 발급(무료·즉시)해 등록해 주세요.",
+    return ok(
+      buildScheduleEstimatedSubway(meta.query, Date.now()),
+      "SEOUL_SUBWAY_KEY 미설정으로 시간표 기반 추정 열차를 표시 중입니다.",
+      20,
+      10,
+    );
+  }
+
+  if (Date.now() < seoulQuotaCooldownUntil) {
+    return ok(
+      buildScheduleEstimatedSubway(meta.query, Date.now()),
+      "서울시 지하철 실시간 API 일일 호출 한도(ERROR-337) 도달로 시간표 기반 추정 운행을 표시 중입니다.",
+      20,
+      10,
     );
   }
 
@@ -52,6 +60,14 @@ export async function GET(req: Request) {
     return ok(cached.value, cached.notice, cached.stale ? 12 : 20, 10);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return fail(EMPTY(meta.name, meta.lineName), `${meta.name} ${meta.lineName} 도착정보 조회 실패: ${message}`);
+    if (/ERROR-337/i.test(message)) {
+      seoulQuotaCooldownUntil = Date.now() + 15 * 60_000;
+    }
+    const notice = /ERROR-337/i.test(message)
+      ? "서울시 지하철 실시간 API 일일 호출 한도(ERROR-337) 도달로 시간표 기반 추정 운행을 표시 중입니다."
+      : isQuotaOrUpstreamSubwayError(err)
+        ? `실시간 지하철 API 일시 지연으로 시간표 기반 추정 운행을 표시 중입니다 (${message}).`
+        : `실시간 조회 일시 오류로 시간표 기반 추정 운행을 표시 중입니다 (${message}).`;
+    return ok(buildScheduleEstimatedSubway(meta.query, Date.now()), notice, 20, 10);
   }
 }

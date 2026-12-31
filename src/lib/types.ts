@@ -402,7 +402,7 @@ export interface ShelterItem {
 
 export interface SheltersPayload {
   shelters: ShelterItem[];
-  source: "safetydata" | "mois";
+  source: "safetydata" | "mois" | "anyang-fallback";
   updatedAt: string;
 }
 
@@ -498,7 +498,7 @@ export interface SubwayLiveTrain {
   isLast: boolean;
   /** 실제 상류 관측 시각 (Unix ms, recptnDt 파싱) */
   observedAt: number;
-  source: "position+arrival" | "position" | "arrival";
+  source: "position+arrival" | "position" | "arrival" | "schedule";
 }
 
 export interface SubwayPayload {
@@ -512,7 +512,7 @@ export interface SubwayPayload {
   trains?: SubwayLiveTrain[];
   /** 4호선(과천선) 안양 구간 실시간 열차 목록 (산본·금정·범계·평촌·인덕원·정부과천청사·과천) */
   trainsLine4?: SubwayLiveTrain[];
-  source: "seoul-live" | "seoul-sample";
+  source: "seoul-live" | "seoul-sample" | "schedule-est";
   /** 가장 최근 관측 시각 (Unix ms) */
   observedAt?: number;
   updatedAt: string;

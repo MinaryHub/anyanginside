@@ -815,3 +815,249 @@ export async function fetchAnyangSubway(rawKey?: string, stationQuery = "안양"
     updatedAt: new Date(nowMs).toISOString(),
   };
 }
+
+/** 서울 열린데이터광장 일일 호출 한도(ERROR-337) 또는 상류 오류 판별 */
+export function isQuotaOrUpstreamSubwayError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /ERROR-337|INFO-300|ERROR-500|HTTP 429|HTTP 5\d\d|AbortError|timeout|fetch failed/i.test(msg);
+}
+
+const LINE1_CORRIDOR_LIST = ["금천구청", "석수", "관악", "안양", "명학", "금정"] as const;
+const LINE1_CORRIDOR_LEGS = [145, 145, 150, 135, 115] as const;
+const LINE4_CORRIDOR_LIST = ["산본", "금정", "범계", "평촌", "인덕원", "정부과천청사", "과천"] as const;
+const LINE4_CORRIDOR_LEGS = [140, 145, 130, 150, 165, 125] as const;
+
+function kstSecondsOfDay(nowMs: number): { secOfDay: number; hhmm: number } {
+  const kst = new Date(nowMs + 9 * 3600_000);
+  const h = kst.getUTCHours();
+  const m = kst.getUTCMinutes();
+  const s = kst.getUTCSeconds();
+  return { secOfDay: h * 3600 + m * 60 + s, hhmm: h * 100 + m };
+}
+
+function headwaySecForHour(hhmm: number, isLine4: boolean): number {
+  const isRush = (hhmm >= 700 && hhmm < 930) || (hhmm >= 1745 && hhmm < 2015);
+  const isLate = hhmm >= 2230 || hhmm < 600;
+  if (isLine4) return isRush ? 270 : isLate ? 540 : 390;
+  return isRush ? 240 : isLate ? 510 : 360;
+}
+
+function buildLineScheduleTrains(opts: {
+  linePrefix: string;
+  stations: readonly string[];
+  legs: readonly number[];
+  direction: "up" | "down";
+  nowMs: number;
+  secOfDay: number;
+  headwaySec: number;
+  targetIdx: number;
+  destination: string;
+  nextHint: string;
+}): { trains: SubwayLiveTrain[]; arrivals: SubwayArrival[] } {
+  const {
+    linePrefix,
+    stations,
+    legs,
+    direction,
+    nowMs,
+    secOfDay,
+    headwaySec,
+    targetIdx,
+    destination,
+    nextHint,
+  } = opts;
+  // up: 남→북(역순), down: 북→남(정순)
+  const ordered = direction === "down" ? [...stations] : [...stations].reverse();
+  const orderedLegs = direction === "down" ? [...legs] : [...legs].reverse();
+  const orderedTargetIdx = direction === "down" ? targetIdx : stations.length - 1 - targetIdx;
+
+  // 각 역 도착/출발 누적 시각 테이블 (출발역 t=0 기준)
+  const arrAt: number[] = [0];
+  const depAt: number[] = [SUBWAY_PLATFORM_DWELL_SEC];
+  for (let i = 0; i < orderedLegs.length; i++) {
+    const a = depAt[i] + orderedLegs[i];
+    arrAt.push(a);
+    depAt.push(a + SUBWAY_PLATFORM_DWELL_SEC);
+  }
+  const totalRunSec = depAt[depAt.length - 1];
+  const targetArrSec = arrAt[Math.max(0, Math.min(arrAt.length - 1, orderedTargetIdx))];
+
+  const phaseOffset = direction === "up" ? Math.round(headwaySec * 0.42) : 0;
+  const kMin = Math.floor((secOfDay - totalRunSec - phaseOffset) / headwaySec) - 1;
+  const kMax = Math.ceil((secOfDay + headwaySec * 2 - phaseOffset) / headwaySec);
+
+  const trains: SubwayLiveTrain[] = [];
+  const arrivals: SubwayArrival[] = [];
+
+  for (let k = kMin; k <= kMax; k++) {
+    const originStartSec = k * headwaySec + phaseOffset;
+    const elapsed = secOfDay - originStartSec;
+    const etaToTarget = Math.round(targetArrSec - elapsed);
+    const trainNo = `${linePrefix}${String(((k % 900) + 900) % 900 + 100)}`;
+
+    // 현재 코리더 내 운행 중인 열차만 3D 선로에 배치
+    if (elapsed >= 0 && elapsed <= totalRunSec) {
+      let curIdx = 0;
+      let statusCode = 1;
+      for (let i = 0; i < ordered.length; i++) {
+        if (elapsed <= depAt[i]) {
+          curIdx = i;
+          statusCode = elapsed < arrAt[i] - SUBWAY_APPROACH_SEC ? 2 : elapsed < arrAt[i] ? 0 : 1;
+          break;
+        }
+        if (i < orderedLegs.length && elapsed < arrAt[i + 1]) {
+          if (elapsed >= arrAt[i + 1] - SUBWAY_APPROACH_SEC) {
+            curIdx = i + 1;
+            statusCode = 0;
+          } else {
+            curIdx = i;
+            statusCode = 2;
+          }
+          break;
+        }
+        curIdx = ordered.length - 1;
+        statusCode = 2;
+      }
+      const stName = ordered[curIdx];
+      const msg = `${mapPositionStatusLabel(stName, statusCode)} (시간표 추정)`;
+      trains.push({
+        id: `${linePrefix}:${direction}:${trainNo}`,
+        trainNo,
+        direction,
+        destination,
+        trainType: "일반",
+        stationName: stName,
+        statusCode,
+        etaSec: etaToTarget >= -26 ? etaToTarget : null,
+        arvlMsg: msg,
+        isLast: false,
+        observedAt: nowMs,
+        source: "schedule",
+      });
+    }
+
+    if (etaToTarget >= -20 && etaToTarget <= headwaySec * 2.5) {
+      let approxIdx = 0;
+      for (let i = 0; i < ordered.length; i++) {
+        if (elapsed >= arrAt[i]) approxIdx = i;
+      }
+      const curSt = elapsed < 0 ? ordered[0] : ordered[approxIdx];
+      const etaMin = Math.max(1, Math.round(etaToTarget / 60));
+      arrivals.push({
+        id: `est:${linePrefix}:${direction}:${trainNo}`,
+        trainNo,
+        direction,
+        trainLineNm: `${destination}행 - ${nextHint}`,
+        arvlMsg: etaToTarget <= 30 ? "곧 도착 (시간표 추정)" : `${etaMin}분 후 (${curSt} · 시간표 추정)`,
+        etaSec: Math.max(0, etaToTarget),
+        statusCode: etaToTarget <= SUBWAY_APPROACH_SEC ? 0 : 99,
+        currentStation: curSt,
+        trainType: "일반",
+        isLast: false,
+        receivedAt: formatKstClock(nowMs),
+        observedAt: nowMs,
+      });
+    }
+  }
+
+  arrivals.sort((a, b) => (a.etaSec ?? 99999) - (b.etaSec ?? 99999));
+  return { trains, arrivals: arrivals.slice(0, 4) };
+}
+
+/**
+ * 서울시 실시간 지하철 API 일일 호출 한도(ERROR-337) 도달 또는 일시 장애 시
+ * KST 시간대별 표준 배차간격과 역간 소요시간으로 1·4호선 추정 열차·도착정보를 생성한다.
+ */
+export function buildScheduleEstimatedSubway(
+  stationQuery = "안양",
+  nowMs = Date.now(),
+): SubwayPayload {
+  const stationMeta =
+    ANYANG_STATIONS_LIST.find((x) => x.query === stationQuery) ?? ANYANG_STATIONS_LIST[2];
+  const { secOfDay, hhmm } = kstSecondsOfDay(nowMs);
+  if (hhmm >= 115 && hhmm < 445) {
+    return {
+      stationName: stationMeta.name,
+      lineName: stationMeta.lineName,
+      lat: stationMeta.lat,
+      lng: stationMeta.lng,
+      up: [],
+      down: [],
+      trains: [],
+      trainsLine4: [],
+      source: "schedule-est",
+      observedAt: nowMs,
+      updatedAt: new Date(nowMs).toISOString(),
+    };
+  }
+
+  const hw1 = headwaySecForHour(hhmm, false);
+  const hw4 = headwaySecForHour(hhmm, true);
+  const idx1 = Math.max(0, LINE1_CORRIDOR_LIST.indexOf(stationMeta.query as (typeof LINE1_CORRIDOR_LIST)[number]));
+  const idx4 = Math.max(0, LINE4_CORRIDOR_LIST.indexOf(stationMeta.query as (typeof LINE4_CORRIDOR_LIST)[number]));
+
+  const l1Up = buildLineScheduleTrains({
+    linePrefix: "E1",
+    stations: LINE1_CORRIDOR_LIST,
+    legs: LINE1_CORRIDOR_LEGS,
+    direction: "up",
+    nowMs,
+    secOfDay,
+    headwaySec: hw1,
+    targetIdx: stationMeta.subwayId === "1001" ? idx1 : 3,
+    destination: "광운대",
+    nextHint: "관악·서울방면",
+  });
+  const l1Down = buildLineScheduleTrains({
+    linePrefix: "E1",
+    stations: LINE1_CORRIDOR_LIST,
+    legs: LINE1_CORRIDOR_LEGS,
+    direction: "down",
+    nowMs,
+    secOfDay,
+    headwaySec: hw1,
+    targetIdx: stationMeta.subwayId === "1001" ? idx1 : 3,
+    destination: "수원",
+    nextHint: "명학·수원방면",
+  });
+
+  const l4Up = buildLineScheduleTrains({
+    linePrefix: "E4",
+    stations: LINE4_CORRIDOR_LIST,
+    legs: LINE4_CORRIDOR_LEGS,
+    direction: "up",
+    nowMs,
+    secOfDay,
+    headwaySec: hw4,
+    targetIdx: stationMeta.subwayId === "1004" ? idx4 : 2,
+    destination: "불암산",
+    nextHint: "인덕원·사당방면",
+  });
+  const l4Down = buildLineScheduleTrains({
+    linePrefix: "E4",
+    stations: LINE4_CORRIDOR_LIST,
+    legs: LINE4_CORRIDOR_LEGS,
+    direction: "down",
+    nowMs,
+    secOfDay,
+    headwaySec: hw4,
+    targetIdx: stationMeta.subwayId === "1004" ? idx4 : 2,
+    destination: "오이도",
+    nextHint: "금정·안산방면",
+  });
+
+  const isLine4Station = stationMeta.subwayId === "1004";
+  return {
+    stationName: stationMeta.name,
+    lineName: stationMeta.lineName,
+    lat: stationMeta.lat,
+    lng: stationMeta.lng,
+    up: isLine4Station ? l4Up.arrivals : l1Up.arrivals,
+    down: isLine4Station ? l4Down.arrivals : l1Down.arrivals,
+    trains: [...l1Up.trains, ...l1Down.trains],
+    trainsLine4: [...l4Up.trains, ...l4Down.trains],
+    source: "schedule-est",
+    observedAt: nowMs,
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+}

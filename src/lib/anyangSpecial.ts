@@ -12,12 +12,13 @@
 
 import { DONG_BOUNDARIES } from "./dong-boundaries";
 import { LINE1_TRACK } from "./transit3d";
-import type { WeatherNow } from "./types";
+import type { ShelterItem, WeatherNow } from "./types";
 
 export type RiverSeasonMode = "auto" | "spring" | "summer" | "autumn" | "winter";
 export type ResolvedRiverSeason = Exclude<RiverSeasonMode, "auto">;
 export type LifeRhythmMode = "auto" | "off" | "commute" | "academy" | "market" | "matchday";
 export type WeatherPreviewMode = "auto" | "clear" | "rain" | "snow";
+export type WinterSafetyMode = "auto" | "on" | "off";
 
 export interface AnyangSpecialVisualState {
   /** 만안구(웜톤) vs 동안구(쿨톤) 구역 대비 오버레이 */
@@ -38,6 +39,8 @@ export interface AnyangSpecialVisualState {
   apapZone: boolean;
   /** 3D 지도 날씨 연출 프리뷰 (auto = 실시간 기상청/Open-Meteo 연동) */
   weatherPreview: WeatherPreviewMode;
+  /** 겨울철 결빙 취약구간 · 제설함 · 한파쉼터 자동/수동 안전 레이어 */
+  winterSafety: WinterSafetyMode;
 }
 
 export const DEFAULT_SPECIAL_VISUAL: AnyangSpecialVisualState = {
@@ -50,6 +53,7 @@ export const DEFAULT_SPECIAL_VISUAL: AnyangSpecialVisualState = {
   safeHome: false,
   apapZone: false,
   weatherPreview: "auto",
+  winterSafety: "auto",
 };
 
 export function isSnowPrecip(precip: string | null | undefined): boolean {
@@ -58,6 +62,18 @@ export function isSnowPrecip(precip: string | null | undefined): boolean {
 
 export function isRainPrecip(precip: string | null | undefined): boolean {
   return Boolean(precip && precip !== "없음" && !isSnowPrecip(precip));
+}
+
+export function isWinterSafetyActive(
+  mode: WinterSafetyMode | undefined,
+  precip?: string | null,
+  tempC?: number | null,
+  rain1hMm?: number | null,
+): boolean {
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  if (isSnowPrecip(precip)) return true;
+  return typeof tempC === "number" && Number.isFinite(tempC) && tempC <= 0 && (rain1hMm ?? 0) > 0;
 }
 
 export function resolveEffectiveWeather(
@@ -918,6 +934,7 @@ export type AnyangSpecialSelection =
   | { kind: "life"; item: AnyangLifeZone }
   | { kind: "river"; item: AnyangRiverPoint }
   | { kind: "safe"; item: SafeHomeRoute }
+  | { kind: "winter"; item: AnyangWinterHotspot }
   | { kind: "smartcenter" };
 
 // ── GeoJSON builders ──────────────────────────────────────────────────────────
@@ -1166,6 +1183,326 @@ export function buildIndeogwonQuadNodeGeoJSON(): GeoJSON.FeatureCollection {
         properties: { kind: "center", name: "인덕원 4중 환승 허브", color: "#38bdf8" },
         geometry: { type: "Point", coordinates: [lng, lat] },
       },
+    ],
+  };
+}
+
+// ── 겨울철·악천후 시민 안전 레이어 (상습 결빙 취약구간 · 제설함 · 한파쉼터) ──
+
+export interface AnyangWinterHotspot {
+  id: string;
+  name: string;
+  dong: string;
+  riskType: "급경사 고갯길" | "터널 입출구" | "하천 횡단교량" | "산악 응달도로";
+  summary: string;
+  snowBoxHint: string;
+  cctvGitsId: string;
+  cctvName: string;
+  lat: number;
+  lng: number;
+  /** [lng, lat][] */
+  coordinates: [number, number][];
+}
+
+export interface AnyangSnowBox {
+  id: string;
+  name: string;
+  dong: string;
+  lat: number;
+  lng: number;
+}
+
+export const ANYANG_ICY_HOTSPOTS: AnyangWinterHotspot[] = [
+  {
+    id: "ws-bakdal-bypass",
+    name: "박달우회도로 고갯길",
+    dong: "박달동",
+    riskType: "급경사 고갯길",
+    summary: "경사도와 곡선 구간이 길어 강설·새벽 영하권 시 블랙아이스가 가장 먼저 형성되는 만안구 핵심 취약구간입니다.",
+    snowBoxHint: "박달우회도로 고갯마루 · 박달사거리 방면 갓길 제설함 2개소",
+    cctvGitsId: "60048",
+    cctvName: "박달우회도로",
+    lat: 37.4107,
+    lng: 126.9216,
+    coordinates: [
+      [126.9178, 37.4078],
+      [126.9201, 37.4095],
+      [126.9216, 37.4107],
+      [126.9234, 37.4126],
+    ],
+  },
+  {
+    id: "ws-beomgogae",
+    name: "박달동 범고개·배수지고갯길",
+    dong: "박달2동",
+    riskType: "급경사 고갯길",
+    summary: "광명 방면 연결 고갯길로 일조량이 적고 경사가 급해 적설 시 서행 및 월동장구 확인이 필요합니다.",
+    snowBoxHint: "범고개 정상부 · 배수지 고갯길 입구 제설함",
+    cctvGitsId: "60051",
+    cctvName: "박달동범고개",
+    lat: 37.4032,
+    lng: 126.8817,
+    coordinates: [
+      [126.8789, 37.4038],
+      [126.8817, 37.4032],
+      [126.8852, 37.4043],
+      [126.8873, 37.4055],
+    ],
+  },
+  {
+    id: "ws-manghaeam",
+    name: "임곡로 · 망해암 진입 경사로",
+    dong: "비산1동",
+    riskType: "산악 응달도로",
+    summary: "비봉산 북사면 응달 구간으로 낮에도 녹은 눈이 다시 얼어붙기 쉬워 보행·차량 모두 각별히 주의해야 합니다.",
+    snowBoxHint: "임곡로 경사 초입 · 비산1동 오르막 구간 제설함",
+    cctvGitsId: "60038",
+    cctvName: "안양대교사거리",
+    lat: 37.4148,
+    lng: 126.9278,
+    coordinates: [
+      [126.9218, 37.4092],
+      [126.9252, 37.4124],
+      [126.9278, 37.4148],
+      [126.9306, 37.4175],
+    ],
+  },
+  {
+    id: "ws-artpark",
+    name: "안양예술공원로 계곡·교량 구간",
+    dong: "석수1동",
+    riskType: "산악 응달도로",
+    summary: "삼성천 계곡 습기와 산악 그늘이 겹쳐 노면 살얼음이 잦으며, 관악산·삼성산 탐방객 차량 통행 시 감속이 필수입니다.",
+    snowBoxHint: "예술공원사거리 · 삼성천 교량 입구 제설함",
+    cctvGitsId: "60039",
+    cctvName: "예술공원사거리",
+    lat: 37.4174,
+    lng: 126.9224,
+    coordinates: [
+      [126.9172, 37.4153],
+      [126.9204, 37.4166],
+      [126.9238, 37.4183],
+      [126.9272, 37.4201],
+    ],
+  },
+  {
+    id: "ws-anyang-tunnel",
+    name: "경수대로 안양터널 진·출입부",
+    dong: "호계동",
+    riskType: "터널 입출구",
+    summary: "터널 내부와 외부의 급격한 기온 차로 진·출입구 노면 결빙이 빈번해 급제동을 피해야 합니다.",
+    snowBoxHint: "안양터널 남·북측 입구 비상 제설함",
+    cctvGitsId: "2165",
+    cctvName: "안양터널",
+    lat: 37.3775,
+    lng: 126.9522,
+    coordinates: [
+      [126.9501, 37.3806],
+      [126.9515, 37.3788],
+      [126.9522, 37.3775],
+      [126.9538, 37.3749],
+    ],
+  },
+  {
+    id: "ws-pyeongchon-overpass",
+    name: "평촌고가교 · 덕고개 경사구간",
+    dong: "호계3동",
+    riskType: "급경사 고갯길",
+    summary: "고가교 상판과 덕고개 접속부는 지열이 없어 일반 도로보다 빠르게 결빙됩니다.",
+    snowBoxHint: "평촌고가교 진출부 · 덕고개사거리 제설함",
+    cctvGitsId: "2579",
+    cctvName: "평촌고가교",
+    lat: 37.382,
+    lng: 126.9664,
+    coordinates: [
+      [126.9635, 37.3834],
+      [126.9664, 37.382],
+      [126.9686, 37.3811],
+      [126.9699, 37.3807],
+    ],
+  },
+  {
+    id: "ws-chunghun-bridge",
+    name: "충훈대교 안양천 횡단교량",
+    dong: "석수3동",
+    riskType: "하천 횡단교량",
+    summary: "안양천 하천풍과 습기가 직접 닿는 교량 상판으로 새벽·야간 살얼음 주의 구간입니다.",
+    snowBoxHint: "충훈대교 양단 · 충훈2교삼거리 제설함",
+    cctvGitsId: "2845",
+    cctvName: "충훈대교",
+    lat: 37.4094,
+    lng: 126.8882,
+    coordinates: [
+      [126.8856, 37.4079],
+      [126.8882, 37.4094],
+      [126.8911, 37.411],
+    ],
+  },
+];
+
+export const ANYANG_SNOW_BOXES: AnyangSnowBox[] = [
+  { id: "sb-1", name: "박달우회도로 정상 제설함", dong: "박달동", lat: 37.4109, lng: 126.9212 },
+  { id: "sb-2", name: "박달동 범고개 제설함", dong: "박달2동", lat: 37.4035, lng: 126.8825 },
+  { id: "sb-3", name: "배수지고갯길 제설함", dong: "박달1동", lat: 37.3999, lng: 126.9111 },
+  { id: "sb-4", name: "임곡로 망해암 초입 제설함", dong: "비산1동", lat: 37.4131, lng: 126.9261 },
+  { id: "sb-5", name: "예술공원로 계곡입구 제설함", dong: "석수1동", lat: 37.4169, lng: 126.9209 },
+  { id: "sb-6", name: "안양터널 북측 제설함", dong: "호계동", lat: 37.3792, lng: 126.9512 },
+  { id: "sb-7", name: "평촌고가교·덕고개 제설함", dong: "호계3동", lat: 37.3816, lng: 126.9672 },
+  { id: "sb-8", name: "충훈대교 서단 제설함", dong: "석수3동", lat: 37.4084, lng: 126.8866 },
+];
+
+export const ANYANG_COLD_SHELTERS_FALLBACK: ShelterItem[] = [
+  {
+    id: "ay-cold-cityhall",
+    kind: "cold",
+    name: "안양시청 민원실 한파쉼터",
+    facilityType: "시청사",
+    address: "경기도 안양시 동안구 시민대로 235",
+    lat: 37.3943,
+    lng: 126.9568,
+    dong: "관양동",
+    capacity: 80,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방·온수 제공",
+  },
+  {
+    id: "ay-cold-dongan",
+    kind: "cold",
+    name: "동안구청 한파쉼터",
+    facilityType: "구청사",
+    address: "경기도 안양시 동안구 동안로 158",
+    lat: 37.3909,
+    lng: 126.9472,
+    dong: "비산3동",
+    capacity: 60,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방·휴게공간",
+  },
+  {
+    id: "ay-cold-manan",
+    kind: "cold",
+    name: "만안구청 한파쉼터",
+    facilityType: "구청사",
+    address: "경기도 안양시 만안구 안양로 128",
+    lat: 37.3863,
+    lng: 126.9327,
+    dong: "안양6동",
+    capacity: 60,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방·휴게공간",
+  },
+  {
+    id: "ay-cold-seoksu1",
+    kind: "cold",
+    name: "석수1동 행정복지센터 한파쉼터",
+    facilityType: "행정복지센터",
+    address: "경기도 안양시 만안구 안양로 549",
+    lat: 37.4204,
+    lng: 126.9125,
+    dong: "석수1동",
+    capacity: 35,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방",
+  },
+  {
+    id: "ay-cold-bakdal2",
+    kind: "cold",
+    name: "박달2동 행정복지센터 한파쉼터",
+    facilityType: "행정복지센터",
+    address: "경기도 안양시 만안구 박달로 452",
+    lat: 37.4036,
+    lng: 126.9016,
+    dong: "박달2동",
+    capacity: 35,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방",
+  },
+  {
+    id: "ay-cold-bisan3",
+    kind: "cold",
+    name: "비산3동 행정복지센터 한파쉼터",
+    facilityType: "행정복지센터",
+    address: "경기도 안양시 동안구 관악대로 135번길 15",
+    lat: 37.4017,
+    lng: 126.9428,
+    dong: "비산3동",
+    capacity: 30,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방",
+  },
+  {
+    id: "ay-cold-beomgye",
+    kind: "cold",
+    name: "범계동 행정복지센터 한파쉼터",
+    facilityType: "행정복지센터",
+    address: "경기도 안양시 동안구 평촌대로 179번길 42",
+    lat: 37.3879,
+    lng: 126.9532,
+    dong: "범계동",
+    capacity: 35,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방",
+  },
+  {
+    id: "ay-cold-gwanyang2",
+    kind: "cold",
+    name: "관양2동 행정복지센터 한파쉼터",
+    facilityType: "행정복지센터",
+    address: "경기도 안양시 동안구 흥안대로 486",
+    lat: 37.4005,
+    lng: 126.9735,
+    dong: "관양2동",
+    capacity: 35,
+    useHours: "평일 09:00~18:00",
+    coolingInfo: "난방",
+  },
+];
+
+export function buildWinterSafetyGeoJSON(): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: [
+      ...ANYANG_ICY_HOTSPOTS.map((h) => ({
+        type: "Feature" as const,
+        properties: {
+          kind: "corridor",
+          id: h.id,
+          name: h.name,
+          riskType: h.riskType,
+          cctvName: h.cctvName,
+        },
+        geometry: {
+          type: "LineString" as const,
+          coordinates: h.coordinates,
+        },
+      })),
+      ...ANYANG_ICY_HOTSPOTS.map((h) => ({
+        type: "Feature" as const,
+        properties: {
+          kind: "hotspot",
+          id: h.id,
+          name: h.name,
+          riskType: h.riskType,
+          cctvName: h.cctvName,
+        },
+        geometry: {
+          type: "Point" as const,
+          coordinates: [h.lng, h.lat],
+        },
+      })),
+      ...ANYANG_SNOW_BOXES.map((b) => ({
+        type: "Feature" as const,
+        properties: {
+          kind: "snowbox",
+          id: b.id,
+          name: b.name,
+          dong: b.dong,
+        },
+        geometry: {
+          type: "Point" as const,
+          coordinates: [b.lng, b.lat],
+        },
+      })),
     ],
   };
 }

@@ -392,6 +392,57 @@ export function resolveQuality(tier: QualityTier): QualitySpec {
   return QUALITY_SPECS[tier === "auto" ? detectAutoQuality() : tier];
 }
 
+export interface PowerBudgetProfile {
+  resolvedQuality: ResolvedQuality;
+  particleScale: number;
+  cloudScale: number;
+  weatherFrameMs: number;
+  weatherMaxDpr: number;
+  vehicleMinIntervalMs: number;
+  vehicleBusyIntervalMs: number;
+}
+
+/** 모바일·저전력·데이터절약·배터리 부족 환경에 맞춰 파티클 밀도와 3D 차량 프레임 주기를 자동 조절한다 */
+export function resolvePowerBudget(tier: QualityTier, lowBattery = false): PowerBudgetProfile {
+  const baseQuality: ResolvedQuality = tier === "auto" ? detectAutoQuality() : tier;
+  const saveData =
+    typeof navigator !== "undefined" &&
+    Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+  const isSmallMobile = typeof window !== "undefined" && window.innerWidth < 640;
+
+  if (baseQuality === "low" || lowBattery || saveData) {
+    return {
+      resolvedQuality: "low",
+      particleScale: 0.42,
+      cloudScale: 0.55,
+      weatherFrameMs: 44,
+      weatherMaxDpr: 1.0,
+      vehicleMinIntervalMs: 110,
+      vehicleBusyIntervalMs: 130,
+    };
+  }
+  if (baseQuality === "medium" || (tier === "auto" && isSmallMobile)) {
+    return {
+      resolvedQuality: "medium",
+      particleScale: 0.68,
+      cloudScale: 0.78,
+      weatherFrameMs: 28,
+      weatherMaxDpr: 1.25,
+      vehicleMinIntervalMs: 64,
+      vehicleBusyIntervalMs: 84,
+    };
+  }
+  return {
+    resolvedQuality: "high",
+    particleScale: 1.0,
+    cloudScale: 1.0,
+    weatherFrameMs: 16,
+    weatherMaxDpr: 1.5,
+    vehicleMinIntervalMs: 45,
+    vehicleBusyIntervalMs: 66,
+  };
+}
+
 export function isWebGLSupported(): boolean {
   if (typeof window === "undefined") return false;
   try {

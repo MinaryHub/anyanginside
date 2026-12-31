@@ -6,9 +6,8 @@ import type { Cctv, CctvStreamPayload } from "./cctvTypes";
 /**
  * 경기도교통정보센터(GITS, gits.gg.go.kr) 실시간 CCTV 기본 연동.
  *
- * - 별도 인증키 없이 안양시 시내 교차로(시청삼거리·기업은행사거리·롯데몰삼거리·
- *   백운로사거리·포일로삼거리 등) + 봉담과천로(309) + 수도권제1순환선·영동선·
- *   안양성남선·수원광명선 CCTV 57대를 통합 제공한다.
+ * - 별도 인증키 없이 안양시 시내 교차로(안양시청사거리·범계역사거리·인덕원사거리·
+ *   안양역삼거리·박달우회도로·석수IC·일직JC·평촌IC 등) 56대를 통합 제공한다.
  * - AWS/Vercel 클라우드 환경에서도 안정적으로 HTTPS HLS(.m3u8, CORS 허용) 실시간
  *   동영상을 수신할 수 있으며, 15분 공용 L1+L2 캐시로 동시 접속 부하를 흡수한다.
  */
@@ -24,105 +23,93 @@ interface RawGitsCam {
   lng: number;
 }
 
-/** gits.gg.go.kr 안양시 경계 내 실측 검증 완료 57대 스냅샷 (상류 일시 지연 시 즉시 폴백) */
+/** gits.gg.go.kr 안양시 경계 내 실측 검증 완료 56대 스냅샷 (상류 일시 지연 시 즉시 폴백) */
 const FALLBACK_RAW: RawGitsCam[] = [
-  { gitsId: "6662", name: "시청삼거리", lat: 37.342958, lng: 126.971261 },
-  { gitsId: "6664", name: "기업은행사거리", lat: 37.349325, lng: 126.973502 },
-  { gitsId: "6663", name: "골사그네", lat: 37.335313, lng: 126.980194 },
-  { gitsId: "6666", name: "모락로삼거리", lat: 37.358969, lng: 126.965536 },
-  { gitsId: "6667", name: "엘지아파트삼거리", lat: 37.365733, lng: 126.966858 },
-  { gitsId: "7576", name: "롯데몰삼거리", lat: 37.374595, lng: 127.007383 },
-  { gitsId: "7575", name: "백운로사거리", lat: 37.373492, lng: 127.003815 },
-  { gitsId: "6665", name: "쉼터주유소앞", lat: 37.369775, lng: 127.002179 },
-  { gitsId: "6668", name: "포일로삼거리", lat: 37.393041, lng: 126.986591 },
-  { gitsId: "6669", name: "청계교삼거리", lat: 37.388802, lng: 126.996847 },
-  { gitsId: "6670", name: "학의교사거리", lat: 37.383283, lng: 126.998925 },
-  { gitsId: "7577", name: "새터말길삼거리", lat: 37.394427, lng: 127.01593 },
-  { gitsId: "6671", name: "성남시경계", lat: 37.39363, lng: 127.036722 },
-  { gitsId: "6660", name: "덕성초교삼거리", lat: 37.321377, lng: 126.9576 },
-  { gitsId: "6661", name: "부곡IC입구사거리", lat: 37.333038, lng: 126.956636 },
-  { gitsId: "7578", name: "철도기술원삼거리", lat: 37.3133, lng: 126.9579 },
-  { gitsId: "1696", name: "의왕IC(안양)", lat: 37.341891, lng: 126.978856 },
-  { gitsId: "1591", name: "의왕요금소 상(안양)", lat: 37.347462, lng: 126.984221 },
-  { gitsId: "1592", name: "의왕요금소 하(안양)", lat: 37.347649, lng: 126.984382 },
-  { gitsId: "1600", name: "의왕터널남단", lat: 37.35725, lng: 126.996252 },
-  { gitsId: "1601", name: "청계IC", lat: 37.372804, lng: 126.997328 },
-  { gitsId: "1693", name: "학의JC남단", lat: 37.38151, lng: 127.000042 },
-  { gitsId: "1603", name: "학의JC 남측(안양)", lat: 37.388942, lng: 127.002201 },
-  { gitsId: "1605", name: "학의JC 북측(안양)", lat: 37.39755, lng: 127.004359 },
-  { gitsId: "1590", name: "과천터널", lat: 37.402237, lng: 127.001042 },
-  { gitsId: "1589", name: "구터널 입구(과천방향)", lat: 37.402505, lng: 127.001109 },
-  { gitsId: "1587", name: "구터널 내(과천방향)", lat: 37.404456, lng: 126.999011 },
-  { gitsId: "1586", name: "구터널 내(봉담방향)", lat: 37.404408, lng: 126.998655 },
-  { gitsId: "1588", name: "신터널 내(과천방향)", lat: 37.40453, lng: 126.999352 },
-  { gitsId: "1585", name: "신터널 내(봉담방향)", lat: 37.404305, lng: 126.998369 },
-  { gitsId: "1599", name: "신부곡IC", lat: 37.32879, lng: 126.965842 },
-  { gitsId: "1598", name: "삼리교", lat: 37.32116, lng: 126.965712 },
-  { gitsId: "1597", name: "월암IC", lat: 37.304852, lng: 126.964087 },
-  { gitsId: "6659", name: "월암IC(시내)", lat: 37.303355, lng: 126.960597 },
-  { gitsId: "1685", name: "의왕터널입구 3,4차로(서울방면)", lat: 37.361599, lng: 127.000005 },
-  { gitsId: "1687", name: "의왕터널입구 1,2차로(서울방면)", lat: 37.361667, lng: 126.999668 },
-  { gitsId: "1691", name: "의왕터널입구1,2차로(봉담방면)", lat: 37.364343, lng: 126.999459 },
-  { gitsId: "1689", name: "의왕터널입구 3,4차로(봉담방면)", lat: 37.36433, lng: 126.998949 },
-  { gitsId: "1688", name: "의왕터널 내 1,2차로(서울방면)", lat: 37.363282, lng: 127.000288 },
-  { gitsId: "1686", name: "의왕터널 내 3,4차로(서울방면)", lat: 37.363296, lng: 126.999936 },
-  { gitsId: "1692", name: "의왕터널 내 1,2차로(봉담방면)", lat: 37.362423, lng: 126.999224 },
-  { gitsId: "1690", name: "의왕터널 내 3,4차로(봉담방면)", lat: 37.362545, lng: 126.998787 },
-  { gitsId: "14", name: "청계요금소", lat: 37.39333, lng: 127.02722 },
-  { gitsId: "2374", name: "청계터널2", lat: 37.393353, lng: 127.030312 },
-  { gitsId: "92215", name: "청계터널3(보행자)", lat: 37.393765, lng: 127.032509 },
-  { gitsId: "8487", name: "청계휴게소", lat: 37.392828, lng: 127.022324 },
-  { gitsId: "92212", name: "청계휴게소2(보행자)", lat: 37.392567, lng: 127.015732 },
-  { gitsId: "537", name: "평촌2", lat: 37.380141, lng: 126.980142 },
-  { gitsId: "13", name: "학의JC", lat: 37.384659, lng: 126.99123 },
-  { gitsId: "56", name: "부곡IC", lat: 37.323936, lng: 126.960431 },
-  { gitsId: "3714", name: "상리교", lat: 37.321434, lng: 126.965591 },
-  { gitsId: "5176", name: "광명 구봉산터널", lat: 37.314248, lng: 126.930438 },
-  { gitsId: "5177", name: "수원 구봉산터널", lat: 37.314227, lng: 126.930667 },
-  { gitsId: "5465", name: "북청계IC", lat: 37.399764, lng: 127.001873 },
-  { gitsId: "5466", name: "청계산2-3터널", lat: 37.398544, lng: 127.015611 },
-  { gitsId: "5468", name: "청계산3터널(성남)", lat: 37.39881, lng: 127.018495 },
-  { gitsId: "5467", name: "청계산3터널(안양)", lat: 37.398852, lng: 127.018065 },
+  { gitsId: "60064", name: "안양시청사거리", lat: 37.392807, lng: 126.955223 },
+  { gitsId: "60056", name: "범계역사거리", lat: 37.388935, lng: 126.951889 },
+  { gitsId: "60079", name: "범계사거리", lat: 37.389149, lng: 126.948525 },
+  { gitsId: "60063", name: "평촌역사거리", lat: 37.395355, lng: 126.96386 },
+  { gitsId: "60077", name: "인덕원사거리", lat: 37.402252, lng: 126.976242 },
+  { gitsId: "1797", name: "인덕원사거리(광역)", lat: 37.402199, lng: 126.976686 },
+  { gitsId: "1714", name: "인덕원사거리(과천)", lat: 37.40243, lng: 126.976585 },
+  { gitsId: "60041", name: "안양역삼거리", lat: 37.400482, lng: 126.923004 },
+  { gitsId: "60042", name: "중앙사거리", lat: 37.400227, lng: 126.920464 },
+  { gitsId: "60107", name: "안양여고사거리", lat: 37.402765, lng: 126.918103 },
+  { gitsId: "60074", name: "비산사거리", lat: 37.398491, lng: 126.933189 },
+  { gitsId: "60054", name: "운동장사거리", lat: 37.40189, lng: 126.94957 },
+  { gitsId: "60055", name: "관양사거리", lat: 37.403015, lng: 126.956918 },
+  { gitsId: "60071", name: "관양택지지구사거리", lat: 37.406147, lng: 126.969696 },
+  { gitsId: "60057", name: "방축사거리", lat: 37.399418, lng: 126.952362 },
+  { gitsId: "60068", name: "학운교사거리", lat: 37.398819, lng: 126.944992 },
+  { gitsId: "60044", name: "한양스포츠", lat: 37.395253, lng: 126.948799 },
+  { gitsId: "60043", name: "부영아파트", lat: 37.398334, lng: 126.956993 },
+  { gitsId: "60078", name: "벌말오거리", lat: 37.396729, lng: 126.976776 },
+  { gitsId: "60065", name: "민백마을사거리", lat: 37.388294, lng: 126.972359 },
+  { gitsId: "60058", name: "백영고교사거리", lat: 37.386585, lng: 126.963379 },
+  { gitsId: "60059", name: "자유공원사거리", lat: 37.381268, lng: 126.961426 },
+  { gitsId: "60062", name: "호계사거리", lat: 37.370197, lng: 126.957581 },
+  { gitsId: "60067", name: "호계구사거리", lat: 37.369011, lng: 126.953194 },
+  { gitsId: "60080", name: "현대홈타운사거리", lat: 37.365033, lng: 126.958356 },
+  { gitsId: "60061", name: "덕고개사거리", lat: 37.372517, lng: 126.964653 },
+  { gitsId: "60069", name: "명학대교사거리", lat: 37.383862, lng: 126.940704 },
+  { gitsId: "60076", name: "성결대사거리", lat: 37.383606, lng: 126.934334 },
+  { gitsId: "60066", name: "마하주유소", lat: 37.380222, lng: 126.938797 },
+  { gitsId: "60075", name: "우체국사거리", lat: 37.394138, lng: 126.924919 },
+  { gitsId: "60045", name: "양지1교사거리", lat: 37.395607, lng: 126.914719 },
+  { gitsId: "60038", name: "안양대교사거리", lat: 37.408527, lng: 126.913025 },
+  { gitsId: "60039", name: "예술공원사거리", lat: 37.415302, lng: 126.917175 },
+  { gitsId: "60047", name: "경인교대", lat: 37.42976, lng: 126.916084 },
+  { gitsId: "60046", name: "석수육교", lat: 37.434258, lng: 126.90313 },
+  { gitsId: "60073", name: "안양육교삼거리", lat: 37.425026, lng: 126.906006 },
+  { gitsId: "60040", name: "석수주유소삼거리", lat: 37.421101, lng: 126.906647 },
+  { gitsId: "60049", name: "하수종말처리장", lat: 37.419449, lng: 126.894966 },
+  { gitsId: "60048", name: "박달우회도로", lat: 37.410709, lng: 126.921631 },
+  { gitsId: "60053", name: "박달사거리", lat: 37.402481, lng: 126.91062 },
+  { gitsId: "60070", name: "배수지고갯길", lat: 37.399918, lng: 126.910912 },
+  { gitsId: "60051", name: "박달동범고개", lat: 37.403248, lng: 126.881706 },
+  { gitsId: "60072", name: "충훈2교삼거리", lat: 37.403089, lng: 126.895389 },
+  { gitsId: "60050", name: "호현삼거리", lat: 37.405502, lng: 126.887306 },
+  { gitsId: "2845", name: "충훈대교", lat: 37.409416, lng: 126.888206 },
+  { gitsId: "2165", name: "안양터널", lat: 37.37748, lng: 126.952179 },
+  { gitsId: "2579", name: "평촌고가교", lat: 37.382019, lng: 126.966429 },
+  { gitsId: "2582", name: "평촌IC", lat: 37.380683, lng: 126.96993 },
+  { gitsId: "8467", name: "[일산]수리터널(일산외부2)", lat: 37.372886, lng: 126.905336 },
+  { gitsId: "8229", name: "[일산]수암터널(일산 외부1)", lat: 37.37204, lng: 126.90079 },
+  { gitsId: "8466", name: "[판교]수리터널(판교외부1)", lat: 37.372359, lng: 126.905572 },
+  { gitsId: "8462", name: "[판교]수암터널(판교외부2)", lat: 37.371653, lng: 126.900487 },
+  { gitsId: "597", name: "석수IC", lat: 37.424248, lng: 126.90724 },
+  { gitsId: "45", name: "일직JC", lat: 37.42361, lng: 126.89556 },
+  { gitsId: "47", name: "광명역IC", lat: 37.40389, lng: 126.87889 },
+  { gitsId: "94937", name: "광명역2", lat: 37.405303, lng: 126.881794 },
 ];
 
 const ROAD_PRIORITY: Record<string, number> = {
   "안양 시내 교차로": 0,
-  "봉담과천로 (309)": 1,
+  "교량 · 터널 · 우회도로": 1,
   "수도권제1순환선": 2,
-  "영동고속도로": 3,
-  "안양성남·수원광명선": 4,
+  "제2경인 · 서해안고속도로": 3,
 };
 
-function classifyGitsCamera(name: string, gitsId: string): {
+function classifyGitsCamera(name: string): {
   road: string;
   category: "city" | "expressway" | "highway";
 } {
-  if (/사거리|삼거리|골사그네|주유소|시경계/.test(name) || gitsId === "6659") {
-    return { road: "안양 시내 교차로", category: "city" };
-  }
-  if (/청계요금소|청계터널|청계휴게소|평촌2|^학의JC$/.test(name)) {
+  if (/평촌IC|수리터널|수암터널/.test(name)) {
     return { road: "수도권제1순환선", category: "highway" };
   }
-  if (/^부곡IC$|^상리교$/.test(name)) {
-    return { road: "영동고속도로", category: "highway" };
+  if (/석수IC|일직JC|광명역IC|^광명역2$/.test(name)) {
+    return { road: "제2경인 · 서해안고속도로", category: "highway" };
   }
-  if (/구봉산터널|청계산|북청계IC/.test(name)) {
-    return { road: "안양성남·수원광명선", category: "highway" };
-  }
-  if (
-    /의왕IC|의왕요금소|의왕터널|과천터널|구터널|신터널|신부곡IC|월암IC|삼리교|^청계IC$|학의JC/.test(
-      name,
-    )
-  ) {
-    return { road: "봉담과천로 (309)", category: "expressway" };
+  if (/안양터널|박달우회도로|범고개|고갯길|충훈대교|평촌고가교|석수육교/.test(name)) {
+    return { road: "교량 · 터널 · 우회도로", category: "expressway" };
   }
   return { road: "안양 시내 교차로", category: "city" };
 }
 
 function toCctv(raw: RawGitsCam): Cctv {
-  const { road, category } = classifyGitsCamera(raw.name, raw.gitsId);
+  const { road, category } = classifyGitsCamera(raw.name);
   const displayName =
-    raw.gitsId === "6659" && raw.name === "월암IC" ? "월암IC(시내)" : raw.name;
+    raw.gitsId === "1797" && raw.name === "인덕원사거리" ? "인덕원사거리(광역)" : raw.name;
   return {
     id: `gits:${raw.gitsId}`,
     gitsId: raw.gitsId,
@@ -148,7 +135,7 @@ export const ANYANG_GITS_FALLBACK: Cctv[] = sortCameras(FALLBACK_RAW.map(toCctv)
 export async function fetchAnyangGitsCctvs(): Promise<Cctv[]> {
   try {
     const cached = await fetchWithSharedCache<Cctv[]>({
-      key: "gits:anyang-cctv-list:v1",
+      key: "gits:anyang-cctv-list:v2",
       ttlMs: 12 * 3600_000,
       staleMaxMs: 7 * 24 * 3600_000,
       failCooldownMs: 5 * 60_000,

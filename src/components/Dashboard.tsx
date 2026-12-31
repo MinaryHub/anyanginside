@@ -14,7 +14,12 @@ import dynamic from "next/dynamic";
 import useSWR, { SWRConfig } from "swr";
 import { swrFetcher } from "@/lib/fetcher";
 import { useDebounced } from "@/lib/useDebounced";
-import { parseUrlState, useSyncUrl } from "@/lib/urlState";
+import {
+  buildShareUrl,
+  DEFAULT_ACTIVE_FILTERS,
+  parseUrlState,
+  useSyncUrl,
+} from "@/lib/urlState";
 import { LANDMARKS } from "@/lib/anyang";
 import { ANYANG_BBOX } from "@/lib/anyang-boundary";
 import { DONG_BBOX, type LatLngBox } from "@/lib/dong-boundaries";
@@ -33,6 +38,7 @@ import { FACTORY_SUMMARY, industryGroup, summarizeFactories } from "@/lib/factor
 import { formatDistance } from "@/lib/format";
 import { windCardinal16Ko } from "@/lib/wind";
 import type { Cctv, CctvPayload } from "@/lib/cctvTypes";
+import { ANYANG_GITS_FALLBACK } from "@/lib/gitsCctv";
 import { timeAgo } from "@/components/ui";
 import type { LandmarkItem } from "@/components/KakaoMap";
 import type {
@@ -116,6 +122,7 @@ import {
   DEFAULT_SPECIAL_VISUAL,
   PYEONGCHON_REDEV_DISTRICTS,
   SMART_CITY_CENTER,
+  isWinterSafetyActive,
   resolveEffectiveWeather,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
@@ -391,7 +398,14 @@ function DashboardInner({
   appKey?: string;
   initialTransit?: InitialTransitData;
 }) {
-  const initial = parseUrlState(useSearchParams());
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => parseUrlState(searchParams));
+  const [initialCamera] = useState(() => ({
+    hasExplicitView: Boolean(initial.hasExplicitView),
+    zoom3d: initial.zoom3d ?? null,
+    pitch: initial.pitch ?? 42,
+    bearing: initial.bearing ?? -16,
+  }));
 
   /** 기본 화면에서 '뉴스' 패널을 함께 열어 최신 안양 소식을 바로 볼 수 있게 한다 */
   const [mode, setMode] = useState<ModeId | null>(() => initial.mode ?? "news");
@@ -423,19 +437,17 @@ function DashboardInner({
     | null
   >(null);
   const [activeDong, setActiveDong] = useState<string | null>(initial.dong);
-  const [mapEngine, setMapEngine] = useState<MapEngineMode>("3d");
+  const [mapEngine, setMapEngine] = useState<MapEngineMode>(() => initial.engine ?? "3d");
   /** 카테고리 다중 선택 필터 (도로 혼잡 방지를 위해 안양9경·선도지구·미래철도·등산로는 기본 꺼짐). */
   const [activeFilters, setActiveFilters] = useState<MapFilterId[]>(() =>
-    ALL_MAP_FILTER_IDS.filter(
-      (id) => id !== "anyang9" && id !== "redev" && id !== "futureRail" && id !== "trails",
-    ),
+    initial.filters ? [...initial.filters] : [...DEFAULT_ACTIVE_FILTERS],
   );
   const enableFilter = useCallback((id: MapFilterId) => {
     setActiveFilters((cur) => (cur.includes(id) ? cur : [...cur, id]));
   }, []);
   const [layers3d, setLayers3d] = useState<PublicLayerState>(DEFAULT_LAYERS_3D);
-  const [specialVisual, setSpecialVisual] = useState<AnyangSpecialVisualState>(
-    DEFAULT_SPECIAL_VISUAL,
+  const [specialVisual, setSpecialVisual] = useState<AnyangSpecialVisualState>(() =>
+    initial.specialVisual ? { ...initial.specialVisual } : DEFAULT_SPECIAL_VISUAL,
   );
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [selectedSpecial, setSelectedSpecial] = useState<AnyangSpecialSelection | null>(null);
@@ -448,7 +460,7 @@ function DashboardInner({
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [dong3dMetric, setDong3dMetric] = useState<Dong3DMetric>("population");
   const [quality3d, setQuality3d] = useState<QualityTier>("auto");
-  const [lightingMood, setLightingMood] = useState<LightingMood>("auto");
+  const [lightingMood, setLightingMood] = useState<LightingMood>(() => initial.mood ?? "auto");
   const [sunTimeMinutes, setSunTimeMinutes] = useState<number | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget3D | null>(null);
   const [cameraPreset, setCameraPreset] = useState<{ preset: CameraPreset; seq: number } | null>(
@@ -459,7 +471,11 @@ function DashboardInner({
     value?: number;
     seq: number;
   } | null>(null);
-  const [cameraPose, setCameraPose] = useState({ pitch: 42, bearing: -16, zoom: 12.1 });
+  const [cameraPose, setCameraPose] = useState(() => ({
+    pitch: initial.pitch ?? 42,
+    bearing: initial.bearing ?? -16,
+    zoom: initial.zoom3d ?? 12.1,
+  }));
   const savedStops = useSavedStops();
   const homeDong = useHomeDong();
   const [tracked, setTracked] = useState<{ id: string; name: string } | null>(null);
@@ -625,10 +641,67 @@ function DashboardInner({
   }, [level]);
 
   const urlState = useMemo(
-    () => ({ mode, lat: center.lat, lng: center.lng, level, dong: activeDong, only }),
-    [mode, center.lat, center.lng, level, activeDong, only],
+    () => ({
+      mode,
+      lat: center.lat,
+      lng: center.lng,
+      level,
+      dong: activeDong,
+      only,
+      zoom3d: Number(cameraPose.zoom.toFixed(2)),
+      pitch: cameraPose.pitch,
+      bearing: cameraPose.bearing,
+      engine: mapEngine,
+      mood: lightingMood,
+      filters: activeFilters,
+      specialVisual,
+    }),
+    [
+      mode,
+      center.lat,
+      center.lng,
+      level,
+      activeDong,
+      only,
+      cameraPose.zoom,
+      cameraPose.pitch,
+      cameraPose.bearing,
+      mapEngine,
+      lightingMood,
+      activeFilters,
+      specialVisual,
+    ],
   );
   useSyncUrl(urlState);
+
+  const copyShareUrl = useCallback(async () => {
+    if (typeof window === "undefined") return false;
+    const shareUrl = buildShareUrl(
+      urlState,
+      `${window.location.origin}${window.location.pathname}`,
+    );
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        return true;
+      }
+    } catch {
+      // Fallback below when clipboard permission is restricted
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = shareUrl;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const copied = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return copied;
+    } catch {
+      return false;
+    }
+  }, [urlState]);
 
   // ── 데이터 ────────────────────────────────────────────
   const needs = (c: CardId) => !!def?.cards.includes(c);
@@ -710,6 +783,16 @@ function DashboardInner({
   const effWeather = useMemo(
     () => resolveEffectiveWeather(liveWeatherNow, specialVisual.weatherPreview),
     [liveWeatherNow, specialVisual.weatherPreview],
+  );
+  const winterSafetyActive = useMemo(
+    () =>
+      isWinterSafetyActive(
+        specialVisual.winterSafety,
+        effWeather.weather?.precipitation,
+        effWeather.weather?.temp,
+        effWeather.weather?.rain1h,
+      ),
+    [specialVisual.winterSafety, effWeather.weather],
   );
   const air = useSWR<ApiEnvelope<AirPayload>>("/api/air", swrFetcher, {
     refreshInterval: POLL.air,
@@ -829,7 +912,9 @@ function DashboardInner({
     },
   );
   const shelters = useSWR<ApiEnvelope<SheltersPayload>>(
-    needs("shelter") || (is3d && effectiveLayers.civic) ? "/api/shelters" : null,
+    needs("shelter") || (is3d && (effectiveLayers.civic || winterSafetyActive))
+      ? "/api/shelters"
+      : null,
     swrFetcher,
     { revalidateOnFocus: false, revalidateOnReconnect: false, dedupingInterval: 60 * 60_000 },
   );
@@ -1626,6 +1711,23 @@ function DashboardInner({
     { revalidateOnFocus: false, dedupingInterval: 30 * 60_000 },
   );
   const mapCctvs = showCctvLayer ? (cctv.data?.data.cameras ?? NO_CCTVS) : NO_CCTVS;
+  const openCctvByGitsId = useCallback(
+    (gitsId: string) => {
+      const liveList = cctv.data?.ok ? cctv.data.data.cameras : [];
+      const found =
+        liveList.find((c) => c.gitsId === gitsId) ??
+        ANYANG_GITS_FALLBACK.find((c) => c.gitsId === gitsId);
+      if (!found) return;
+      enableFilter("cctv");
+      setSelectedSpecial(null);
+      setShowcaseOpen(false);
+      setSelectedPlaceId(null);
+      focus(found.lat, found.lng, 450);
+      revealMap();
+      setMarker({ kind: "cctv", cctv: found });
+    },
+    [cctv.data, enableFilter, focus, revealMap],
+  );
 
   const trafficSegments = useMemo(() => {
     if (!showTrafficLayer) return NO_SEGMENTS;
@@ -2264,6 +2366,7 @@ function DashboardInner({
             cameraPreset={cameraPreset}
             cameraCommand={cameraCommand}
             focusTarget={focusTarget}
+            initialCamera={initialCamera}
             pickedBuilding={marker?.kind === "building" ? marker.building : null}
             selectedFutureRailLineId={
               marker?.kind === "futureRail"
@@ -2605,6 +2708,7 @@ function DashboardInner({
           setMapEngine(next);
           setLayerPanelOpen(false);
         }}
+        onCopyShareUrl={copyShareUrl}
       />
 
       {/* 맨 아래 가운데: 방문자 수 · 빌드 버전 (지도 조작을 막지 않는다) */}
@@ -2799,6 +2903,7 @@ function DashboardInner({
           activeFilters={activeFilters}
           dongMetric={dong3dMetric}
           hasTraffic={showTrafficLayer}
+          winterSafetyActive={winterSafetyActive}
         />
       )}
 
@@ -2811,7 +2916,7 @@ function DashboardInner({
             setLayerPanelOpen(false);
           }}
           aria-expanded={showcaseOpen}
-          className={`glass press absolute bottom-[calc(var(--dock-h)+28px)] left-[98px] z-20 flex h-8 items-center gap-1.5 rounded-[var(--radius-full)] px-3 text-[11.5px] font-bold transition sm:bottom-[calc(var(--dock-h)+26px)] sm:left-[102px] ${
+          className={`press absolute bottom-[calc(var(--dock-h)+28px)] left-[98px] z-20 flex h-8 items-center gap-1.5 rounded-[var(--radius-full)] px-3 text-[11.5px] font-bold transition sm:bottom-[calc(var(--dock-h)+26px)] sm:left-[102px] ${
             showcaseOpen ||
             specialVisual.districtContrast ||
             specialVisual.railUnderground ||
@@ -2820,9 +2925,10 @@ function DashboardInner({
             specialVisual.safeHome ||
             specialVisual.apapZone ||
             specialVisual.lifeRhythm !== "off" ||
-            specialVisual.weatherPreview !== "auto"
-              ? "bg-[#d946ef] text-white shadow-sm"
-              : "text-[var(--text)]"
+            specialVisual.weatherPreview !== "auto" ||
+            specialVisual.winterSafety === "on"
+              ? "border border-fuchsia-300/60 bg-gradient-to-r from-[#c026d3] to-[#9333ea] text-white shadow-md"
+              : "glass text-[var(--text)]"
           }`}
         >
           <Icon name="sparkles" size={14} strokeWidth={1.9} />
@@ -2852,6 +2958,7 @@ function DashboardInner({
             setSelectedSpecial(sel);
             setMarker(null);
           }}
+          onOpenCctvByGitsId={openCctvByGitsId}
           rain1hMm={effWeather.weather?.rain1h ?? null}
           alertsCount={weather.data?.ok ? (weather.data.data.alerts?.length ?? 0) : 0}
           weatherPrecip={effWeather.weather?.precipitation ?? null}
@@ -2908,6 +3015,12 @@ function DashboardInner({
               title = selectedSpecial.item.name;
               subtitle = selectedSpecial.item.dong;
               body = selectedSpecial.item.summary;
+            } else if (selectedSpecial.kind === "winter") {
+              badge = `결빙주의 · ${selectedSpecial.item.riskType}`;
+              badgeColor = "#d97706";
+              title = selectedSpecial.item.name;
+              subtitle = `${selectedSpecial.item.dong} · ${selectedSpecial.item.snowBoxHint}`;
+              body = selectedSpecial.item.summary;
             } else {
               badge = "24시간 통합 관제";
               badgeColor = "#0284c7";
@@ -2940,6 +3053,16 @@ function DashboardInner({
                   </button>
                 </div>
                 <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">{body}</p>
+                {selectedSpecial.kind === "winter" && (
+                  <button
+                    type="button"
+                    onClick={() => openCctvByGitsId(selectedSpecial.item.cctvGitsId)}
+                    className="brand-fill press mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-[var(--radius)] border px-3 py-2 text-[12px] font-extrabold"
+                  >
+                    <span>📹</span>
+                    <span>{selectedSpecial.item.cctvName} 실시간 노면 CCTV 바로보기</span>
+                  </button>
+                )}
               </>
             );
           })()}

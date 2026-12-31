@@ -21,10 +21,10 @@ const LEVEL_META = {
 } as const;
 
 const ANYANG_CORRIDORS = [
-  { name: "경수대로 · 고천", lat: 37.3448, lng: 126.9685, spanM: 1200 },
-  { name: "봉담과천로 (309)", lat: 37.3622, lng: 126.9825, spanM: 1600 },
-  { name: "수도권제1순환 · 학의JC", lat: 37.3818, lng: 127.0012, spanM: 1500 },
-  { name: "영동선 · 부곡IC", lat: 37.3238, lng: 126.9575, spanM: 1500 },
+  { name: "시민대로 · 시청·평촌", lat: 37.3932, lng: 126.9562, spanM: 1300 },
+  { name: "경수대로 · 호계·범계", lat: 37.3765, lng: 126.9554, spanM: 1400 },
+  { name: "관악대로 · 비산·인덕원", lat: 37.4005, lng: 126.9525, spanM: 1500 },
+  { name: "서해안·제2경인 · 석수IC", lat: 37.4242, lng: 126.9072, spanM: 1500 },
 ] as const;
 
 export default function TrafficPanel({

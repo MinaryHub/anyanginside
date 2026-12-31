@@ -12,7 +12,12 @@ import {
   type MoonPosition,
 } from "@/lib/astronomy";
 import { beaufortFromMps } from "@/lib/wind";
-import type { LightingMood, ResolvedMood } from "@/lib/map3d";
+import {
+  resolvePowerBudget,
+  type LightingMood,
+  type QualityTier,
+  type ResolvedMood,
+} from "@/lib/map3d";
 import type { WeatherNow } from "@/lib/types";
 
 type WeatherKind = "clear" | "partly-cloudy" | "overcast" | "rain" | "snow" | "sleet";
@@ -543,6 +548,7 @@ export default function AnyangWeatherOverlay({
   lightingMood = "auto",
   sunTimeMinutes = null,
   sheetOpen = false,
+  quality = "auto",
 }: {
   map: MlMap | null;
   enabled: boolean;
@@ -551,12 +557,29 @@ export default function AnyangWeatherOverlay({
   lightingMood?: LightingMood;
   sunTimeMinutes?: number | null;
   sheetOpen?: boolean;
+  quality?: QualityTier;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen });
+  const stateRef = useRef({
+    enabled,
+    weather,
+    resolvedMood,
+    lightingMood,
+    sunTimeMinutes,
+    sheetOpen,
+    quality,
+  });
   useEffect(() => {
-    stateRef.current = { enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen };
-  }, [enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen]);
+    stateRef.current = {
+      enabled,
+      weather,
+      resolvedMood,
+      lightingMood,
+      sunTimeMinutes,
+      sheetOpen,
+      quality,
+    };
+  }, [enabled, weather, resolvedMood, lightingMood, sunTimeMinutes, sheetOpen, quality]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -578,6 +601,36 @@ export default function AnyangWeatherOverlay({
     let rafId: number | null = null;
     let lastTs = performance.now();
     let elapsedTotal = 0;
+    let lowBattery = false;
+    let disposed = false;
+    let batteryCleanup: (() => void) | null = null;
+
+    type BatteryLike = {
+      charging: boolean;
+      level: number;
+      addEventListener?: (type: string, fn: () => void) => void;
+      removeEventListener?: (type: string, fn: () => void) => void;
+    };
+    const navWithBattery =
+      typeof navigator !== "undefined"
+        ? (navigator as Navigator & { getBattery?: () => Promise<BatteryLike> })
+        : null;
+    navWithBattery
+      ?.getBattery?.()
+      .then((bat) => {
+        if (disposed) return;
+        const syncBat = () => {
+          lowBattery = !bat.charging && bat.level <= 0.22;
+        };
+        syncBat();
+        bat.addEventListener?.("chargingchange", syncBat);
+        bat.addEventListener?.("levelchange", syncBat);
+        batteryCleanup = () => {
+          bat.removeEventListener?.("chargingchange", syncBat);
+          bat.removeEventListener?.("levelchange", syncBat);
+        };
+      })
+      .catch(() => {});
 
     const resolveSunDate = (mins: number | null, fallbackMs: number) =>
       mins != null ? kstMinutesToTodayDate(mins) : new Date(fallbackMs);
@@ -609,8 +662,8 @@ export default function AnyangWeatherOverlay({
       return spriteBank;
     };
 
-    const syncSize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const syncSize = (maxDpr: number) => {
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width * dpr));
       const h = Math.max(1, Math.round(rect.height * dpr));
@@ -626,17 +679,19 @@ export default function AnyangWeatherOverlay({
       lastTs = nowTs;
       elapsedTotal += dt;
 
-      const { cssW, cssH, dpr } = syncSize();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, cssW, cssH);
-
       const {
         weather: curWeather,
         resolvedMood: mood,
         lightingMood: lMood,
         sunTimeMinutes: curSunMins,
         sheetOpen: curSheetOpen,
+        quality: curQuality,
       } = stateRef.current;
+
+      const budget = resolvePowerBudget(curQuality, lowBattery);
+      const { cssW, cssH, dpr } = syncSize(budget.weatherMaxDpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
 
       const curCelestialKey = `${mood}:${lMood}:${curSunMins ?? "live"}`;
       const wallNow = Date.now();
@@ -854,9 +909,13 @@ export default function AnyangWeatherOverlay({
       const shLngOff = (Math.sin(shAzRad) * shDistDeg) / Math.cos((37.35 * Math.PI) / 180);
       const shLatOff = Math.cos(shAzRad) * shDistDeg;
 
+      const cloudCount = Math.min(
+        clouds.length,
+        Math.max(3, Math.round(cfg.count * budget.cloudScale)),
+      );
       const shadowAlphaBase = cfg.shadowAlpha * zoomCloudFade;
       if (shadowAlphaBase > 0.02) {
-        for (let i = 0; i < cfg.count; i++) {
+        for (let i = 0; i < cloudCount; i++) {
           const c = clouds[i];
           if (stepMotion) {
             c.lat += dLat * c.speedMul;
@@ -874,7 +933,7 @@ export default function AnyangWeatherOverlay({
           ctx.drawImage(sprites.shadow, sh.x - sw / 2, sh.y - shH / 2, sw, shH);
         }
       } else if (stepMotion) {
-        for (let i = 0; i < cfg.count; i++) {
+        for (let i = 0; i < cloudCount; i++) {
           const c = clouds[i];
           c.lat += dLat * c.speedMul;
           c.lng += dLng * c.speedMul;
@@ -888,7 +947,7 @@ export default function AnyangWeatherOverlay({
       // 4) 상공 3D 고도 시차 볼류메트릭 구름
       const cloudAlphaBase = cfg.alpha * zoomCloudFade;
       const pitchLift = Math.sin(pitchRad);
-      for (let i = 0; i < cfg.count; i++) {
+      for (let i = 0; i < cloudCount; i++) {
         const c = clouds[i];
         const pt = map.project([c.lng, c.lat]);
         const liftY = 26 * c.altitude * pitchLift * zoomScale;
@@ -909,7 +968,7 @@ export default function AnyangWeatherOverlay({
         const wSpeedClamped = Math.max(0.4, Math.min(18, rawWind));
         const activeStreams = Math.min(
           windStreams.length,
-          Math.round(38 + Math.min(1, wSpeedClamped / 8) * 38),
+          Math.max(16, Math.round((38 + Math.min(1, wSpeedClamped / 8) * 38) * budget.particleScale)),
         );
         const cos37 = Math.cos((37.35 * Math.PI) / 180);
         const dirLat = Math.cos(windToRad);
@@ -1052,10 +1111,14 @@ export default function AnyangWeatherOverlay({
         const snowIntensity = isFlurry
           ? 0.68
           : Math.max(0.95, Math.min(1.45, 1.0 + snowCm * 0.14 + rainMm * 0.05));
-        const activeDrops =
+        const rawDrops =
           kind === "rain"
             ? Math.min(135, Math.round(92 * rainIntensity))
             : Math.min(210, Math.round(145 * snowIntensity));
+        const activeDrops = Math.min(
+          drops.length,
+          Math.max(48, Math.round(rawDrops * budget.particleScale)),
+        );
 
         const screenWindX = Math.sin(windToRad - bearingRad) * Math.min(1, windClamped / 7);
         const precipZoomFade = zoom >= 16.8 ? 0.74 : 1;
@@ -1276,11 +1339,18 @@ export default function AnyangWeatherOverlay({
       }
     };
 
+    let lastDrawTs = 0;
     const tick = (ts: number) => {
       if (document.hidden) {
         rafId = null;
         return;
       }
+      const budget = resolvePowerBudget(stateRef.current.quality, lowBattery);
+      if (!map.isMoving() && lastDrawTs > 0 && ts - lastDrawTs < budget.weatherFrameMs) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawTs = ts;
       drawFrame(ts, true);
       rafId = requestAnimationFrame(tick);
     };
@@ -1292,6 +1362,7 @@ export default function AnyangWeatherOverlay({
       }
       if (rafId == null && !document.hidden) {
         lastTs = performance.now();
+        lastDrawTs = 0;
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -1317,6 +1388,8 @@ export default function AnyangWeatherOverlay({
     startLoop();
 
     return () => {
+      disposed = true;
+      batteryCleanup?.();
       if (rafId != null) cancelAnimationFrame(rafId);
       document.removeEventListener("visibilitychange", onVisChange);
       map.off("move", onMapMove);

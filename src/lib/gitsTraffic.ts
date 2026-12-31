@@ -15,18 +15,18 @@ import type { Incident, IncidentKind } from "./types";
  */
 
 export const ANYANG_TRAFFIC_BOUNDS = {
-  minLng: 126.9,
-  maxLng: 127.08,
-  minLat: 37.28,
-  maxLat: 37.44,
+  minLng: 126.84,
+  maxLng: 127.03,
+  minLat: 37.33,
+  maxLat: 37.47,
 } as const;
 
-/** 안양시 및 경계 고속도로 IC(부곡IC·청계IC·북의왕IC·학의JC) 돌발상황 포함 범위 */
+/** 안양시 전역 및 경계 고속도로 IC(석수IC·일직JC·광명역IC·평촌IC·수암/수리터널) 돌발상황 포함 범위 */
 const ANYANG_INCIDENT_BOUNDS = {
-  minLng: 126.925,
-  maxLng: 127.048,
-  minLat: 37.305,
-  maxLat: 37.415,
+  minLng: 126.855,
+  maxLng: 127.005,
+  minLat: 37.35,
+  maxLat: 37.458,
 } as const;
 
 export const MIN_TRAFFIC_ZOOM = 11;

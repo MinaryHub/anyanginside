@@ -31,6 +31,24 @@ const DATASET = raw as {
   libraries: OvertureLibraryRow[];
 };
 
+const NON_CLINIC_HP8_RE =
+  /글라스바바안경|정관장|별앤필라테스|DRAX|Zextra|COCO51|그랑베이|wecean|JS-ON|앱솔로지|휴비딕|한림덴텍|비겐의료기|보청기/i;
+const NON_SCHOOL_SC4_RE = /아이비클럽|공주의류점|손발연구소|삼원낚시|송지오|쉬즈몰|학생식당/i;
+const NON_PUBLIC_LIBRARY_RE = /독서실|스터디카페|공부방|교육원|^재림관$|^바오밥$|^인터윈$/;
+
+export function isValidOverturePlace(row: Pick<OverturePlaceRow, "category" | "name">): boolean {
+  if (row.category === "PM9") {
+    return /약국|파마시|pharmacy|메디팜|온누리|옵티마|휴베이스|참약사/i.test(row.name);
+  }
+  if (row.category === "HP8") {
+    return !NON_CLINIC_HP8_RE.test(row.name);
+  }
+  if (row.category === "SC4") {
+    return !NON_SCHOOL_SC4_RE.test(row.name);
+  }
+  return true;
+}
+
 /**
  * Overture Maps (2026-11-18.0) 안양시 실측 POI 폴백 조회.
  * 카카오 로컬·Overpass 상류 조회가 불가하거나 0건일 때 빈 지도가 되지 않도록
@@ -49,6 +67,7 @@ export function queryOverturePlaces(
   const out: Place[] = [];
   for (const row of DATASET.places) {
     if (!codeSet.has(row.category)) continue;
+    if (!isValidOverturePlace(row)) continue;
     if (row.lng < minLng || row.lng > maxLng || row.lat < minLat || row.lat > maxLat) continue;
     out.push({
       id: row.id,
@@ -71,6 +90,7 @@ export function queryOverturePlaces(
 
 export function getOvertureLibraries(): LibrariesPayload {
   const libraries: LibraryItem[] = DATASET.libraries
+    .filter((row) => !NON_PUBLIC_LIBRARY_RE.test(row.name.trim()))
     .map((row) => ({
       id: row.id,
       name: row.name,
