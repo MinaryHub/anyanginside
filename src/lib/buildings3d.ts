@@ -302,7 +302,20 @@ export function buildArchitecturalColorExpr(mood: ResolvedMood): ExpressionSpeci
   ];
 }
 
-export function buildRoofColorExpr(mood: ResolvedMood): ExpressionSpecification {
+export function buildRoofColorExpr(
+  mood: ResolvedMood,
+  isSnowy = false,
+): ExpressionSpecification | string {
+  if (isSnowy) {
+    if (mood === "twin") return "#bae6fd";
+    if (mood === "night") {
+      return ["match", ["get", "c"], "c", "#d8e6f5", "a", "#e2ebf5", "s", "#d5e8ea", "#dce6f2"];
+    }
+    if (mood === "sunset") {
+      return ["match", ["get", "c"], "c", "#f5e1d8", "a", "#fff1e6", "s", "#f3e8e2", "#faeadd"];
+    }
+    return "#ffffff";
+  }
   if (mood === "twin") {
     // 옥탑은 발광 포인트 — 트윈 장면에서 스마트 블루·에메랄드 빛점으로 도시 스카이라인을 읽게 한다
     return ["match", ["get", "c"], "c", "#67e8f9", "a", "#38bdf8", "s", "#34d399", "#22d3ee"];

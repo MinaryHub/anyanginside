@@ -42,6 +42,8 @@ export interface WeatherNow {
   temp: number | null;
   humidity: number | null;
   rain1h: number | null;
+  /** 1시간 신적설 (cm, 기상청 SNO / Open-Meteo snowfall) */
+  snow1h?: number | null;
   windSpeed: number | null;
   /** 풍향 (기상청 VEC, 0~360°, 바람이 불어오는 방위) */
   windDir?: number | null;
@@ -58,6 +60,8 @@ export interface WeatherForecastItem {
   sky: string;
   precipitation: string;
   pop: number | null;
+  /** 시간당 예상 신적설 (cm) */
+  snow?: number | null;
 }
 
 export interface WeatherPayload {

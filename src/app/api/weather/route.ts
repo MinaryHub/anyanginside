@@ -84,6 +84,21 @@ function parseHumidity(v: string | null | undefined): number | null {
   return Math.round(n);
 }
 
+export function parseKmaSnowCm(raw: string | null | undefined): number | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "적설없음" || trimmed === "0" || trimmed === "0.0" || trimmed === "-") {
+    return null;
+  }
+  if (/미만/.test(trimmed)) {
+    const m = trimmed.match(/[0-9]+(?:\.[0-9]+)?/);
+    const n = m ? Number.parseFloat(m[0]) : NaN;
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 5) / 10 : 0.3;
+  }
+  const n = Number.parseFloat(trimmed.replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
+}
+
 const EMPTY: WeatherPayload = {
   now: null,
   forecast: [],
@@ -94,8 +109,8 @@ const EMPTY: WeatherPayload = {
 
 const OPEN_METEO_WEATHER =
   `https://api.open-meteo.com/v1/forecast?latitude=${ANYANG.center.lat}&longitude=${ANYANG.center.lng}` +
-  `&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
-  `&hourly=temperature_2m,precipitation_probability,weather_code&timezone=Asia%2FSeoul&forecast_days=2`;
+  `&current=temperature_2m,relative_humidity_2m,precipitation,snowfall,weather_code,wind_speed_10m,wind_direction_10m` +
+  `&hourly=temperature_2m,precipitation_probability,snowfall,weather_code&timezone=Asia%2FSeoul&forecast_days=2`;
 
 function decodeWmoCode(code: number | null | undefined): { sky: string; precipitation: string } {
   if (code == null || !Number.isFinite(code)) return { sky: "-", precipitation: "없음" };
@@ -117,7 +132,7 @@ function kstIsoToUtc(raw?: string): string {
 
 async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
   const cached = await fetchWithSharedCache<WeatherPayload>({
-    key: "weather:open-meteo:anyang:v1",
+    key: "weather:open-meteo:anyang:v2",
     ttlMs: 5 * 60_000,
     staleMaxMs: 2 * 3600_000,
     failCooldownMs: 30_000,
@@ -133,6 +148,7 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
           temperature_2m?: number | null;
           relative_humidity_2m?: number | null;
           precipitation?: number | null;
+          snowfall?: number | null;
           weather_code?: number | null;
           wind_speed_10m?: number | null;
           wind_direction_10m?: number | null;
@@ -141,6 +157,7 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
           time?: string[];
           temperature_2m?: (number | null)[];
           precipitation_probability?: (number | null)[];
+          snowfall?: (number | null)[];
           weather_code?: (number | null)[];
         };
       };
@@ -149,6 +166,7 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
       const times = j.hourly?.time ?? [];
       const temps = j.hourly?.temperature_2m ?? [];
       const pops = j.hourly?.precipitation_probability ?? [];
+      const snows = j.hourly?.snowfall ?? [];
       const codes = j.hourly?.weather_code ?? [];
       const cutoff = Date.now() - 30 * 60_000;
       const forecast: WeatherForecastItem[] = [];
@@ -156,6 +174,7 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
         const timeIso = kstIsoToUtc(times[i]);
         if (Date.parse(timeIso) < cutoff) continue;
         const w = decodeWmoCode(codes[i]);
+        const sVal = snows[i];
         forecast.push({
           time: timeIso,
           temp: temps[i] != null ? Math.round(temps[i]! * 10) / 10 : null,
@@ -163,8 +182,10 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
           sky: w.sky,
           precipitation: w.precipitation,
           pop: pops[i] ?? null,
+          snow: typeof sVal === "number" && Number.isFinite(sVal) && sVal > 0 ? Math.round(sVal * 10) / 10 : null,
         });
       }
+      const curSnow = cur?.snowfall;
       return {
         value: {
           now: cur
@@ -173,6 +194,10 @@ async function fetchOpenMeteoWeather(): Promise<WeatherPayload> {
                 humidity:
                   cur.relative_humidity_2m != null ? Math.round(cur.relative_humidity_2m) : null,
                 rain1h: cur.precipitation ?? null,
+                snow1h:
+                  typeof curSnow === "number" && Number.isFinite(curSnow) && curSnow > 0
+                    ? Math.round(curSnow * 10) / 10
+                    : null,
                 windSpeed:
                   cur.wind_speed_10m != null ? Math.round((cur.wind_speed_10m / 3.6) * 10) / 10 : null,
                 windDir: cur.wind_direction_10m ?? null,
@@ -206,7 +231,7 @@ export async function GET() {
 
   try {
     const cached = await fetchWithSharedCache<WeatherPayload>({
-      key: "weather:anyang:v1",
+      key: "weather:anyang:v2",
       ttlMs: 5 * 60_000,
       staleMaxMs: 2 * 3600_000,
       failCooldownMs: 60_000,
@@ -256,6 +281,7 @@ export async function GET() {
               sky: SKY[v.SKY] ?? "-",
               precipitation: PTY[v.PTY] ?? "없음",
               pop: parseNum(v.POP),
+              snow: parseKmaSnowCm(v.SNO),
             };
           })
           .filter((f) => new Date(f.time).getTime() >= cutoff)
@@ -270,6 +296,7 @@ export async function GET() {
                 temp: parseNum(pick("T1H")),
                 humidity: parseHumidity(pick("REH")) ?? forecast[0]?.humidity ?? null,
                 rain1h: parseNum(pick("RN1")),
+                snow1h: forecast[0]?.snow ?? null,
                 windSpeed: parseNum(pick("WSD")),
                 windDir: parseNum(pick("VEC")),
                 precipitation: PTY[pick("PTY") ?? "0"] ?? "없음",

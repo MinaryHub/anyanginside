@@ -12,10 +12,12 @@
 
 import { DONG_BOUNDARIES } from "./dong-boundaries";
 import { LINE1_TRACK } from "./transit3d";
+import type { WeatherNow } from "./types";
 
 export type RiverSeasonMode = "auto" | "spring" | "summer" | "autumn" | "winter";
 export type ResolvedRiverSeason = Exclude<RiverSeasonMode, "auto">;
 export type LifeRhythmMode = "auto" | "off" | "commute" | "academy" | "market" | "matchday";
+export type WeatherPreviewMode = "auto" | "clear" | "rain" | "snow";
 
 export interface AnyangSpecialVisualState {
   /** 만안구(웜톤) vs 동안구(쿨톤) 구역 대비 오버레이 */
@@ -34,6 +36,8 @@ export interface AnyangSpecialVisualState {
   safeHome: boolean;
   /** APAP 야외 작품 도감 & 예술공원 3D 존 */
   apapZone: boolean;
+  /** 3D 지도 날씨 연출 프리뷰 (auto = 실시간 기상청/Open-Meteo 연동) */
+  weatherPreview: WeatherPreviewMode;
 }
 
 export const DEFAULT_SPECIAL_VISUAL: AnyangSpecialVisualState = {
@@ -45,7 +49,94 @@ export const DEFAULT_SPECIAL_VISUAL: AnyangSpecialVisualState = {
   lifeRhythm: "off",
   safeHome: false,
   apapZone: false,
+  weatherPreview: "auto",
 };
+
+export function isSnowPrecip(precip: string | null | undefined): boolean {
+  return Boolean(precip && /눈|진눈깨비/.test(precip));
+}
+
+export function isRainPrecip(precip: string | null | undefined): boolean {
+  return Boolean(precip && precip !== "없음" && !isSnowPrecip(precip));
+}
+
+export function resolveEffectiveWeather(
+  liveNow: WeatherNow | null | undefined,
+  preview: WeatherPreviewMode = "auto",
+): {
+  weather: WeatherNow | null;
+  isPreview: boolean;
+  isSnowy: boolean;
+  isRainy: boolean;
+  previewLabel: string | null;
+} {
+  if (preview === "auto") {
+    const precip = liveNow?.precipitation ?? null;
+    return {
+      weather: liveNow ?? null,
+      isPreview: false,
+      isSnowy: isSnowPrecip(precip),
+      isRainy: isRainPrecip(precip),
+      previewLabel: null,
+    };
+  }
+  const observedAt = liveNow?.observedAt ?? new Date().toISOString();
+  if (preview === "snow") {
+    return {
+      isPreview: true,
+      isSnowy: true,
+      isRainy: false,
+      previewLabel: "설경 미리보기",
+      weather: {
+        temp: liveNow?.temp != null ? Math.min(liveNow.temp, -1.2) : -1.5,
+        humidity: liveNow?.humidity ?? 78,
+        rain1h: 1.4,
+        snow1h: 1.8,
+        windSpeed: liveNow?.windSpeed ?? 2.6,
+        windDir: liveNow?.windDir ?? 315,
+        precipitation: "눈",
+        sky: "흐림",
+        observedAt,
+      },
+    };
+  }
+  if (preview === "rain") {
+    return {
+      isPreview: true,
+      isSnowy: false,
+      isRainy: true,
+      previewLabel: "우천 미리보기",
+      weather: {
+        temp: liveNow?.temp ?? 8.0,
+        humidity: liveNow?.humidity ?? 88,
+        rain1h: Math.max(liveNow?.rain1h ?? 0, 4.2),
+        snow1h: null,
+        windSpeed: liveNow?.windSpeed ?? 3.8,
+        windDir: liveNow?.windDir ?? 235,
+        precipitation: "비",
+        sky: "흐림",
+        observedAt,
+      },
+    };
+  }
+  return {
+    isPreview: true,
+    isSnowy: false,
+    isRainy: false,
+    previewLabel: "맑음 미리보기",
+    weather: {
+      temp: liveNow?.temp ?? 4.0,
+      humidity: liveNow?.humidity ?? 45,
+      rain1h: 0,
+      snow1h: null,
+      windSpeed: liveNow?.windSpeed ?? 2.0,
+      windDir: liveNow?.windDir ?? 290,
+      precipitation: "없음",
+      sky: "맑음",
+      observedAt,
+    },
+  };
+}
 
 export interface Anyang9View {
   id: string;
@@ -584,10 +675,12 @@ export interface RiverSafetyStatus {
   pulse: boolean;
 }
 
-/** 실제 기상청 강수량·특보 건수만으로 하천 안전 상태를 판별한다 (임의 수위 수치 금지) */
+/** 실제 기상청 강수량·강수형태·기온·특보 건수만으로 하천 안전 상태를 판별한다 (임의 수위 수치 금지) */
 export function deriveRiverSafetyStatus(
   rain1hMm: number | null | undefined,
   alertsCount = 0,
+  precip?: string | null,
+  tempC?: number | null,
 ): RiverSafetyStatus {
   const rain = typeof rain1hMm === "number" && Number.isFinite(rain1hMm) ? rain1hMm : 0;
   if (rain >= 15 || (alertsCount > 0 && rain >= 5)) {
@@ -605,6 +698,18 @@ export function deriveRiverSafetyStatus(
       label: "산책 주의 · 우천/특보",
       color: "#f59e0b",
       basis: `실측 1시간 강수 ${rain.toFixed(1)}mm${alertsCount > 0 ? ` · 특보 ${alertsCount}건` : ""}`,
+      pulse: true,
+    };
+  }
+  const hasTemp = typeof tempC === "number" && Number.isFinite(tempC);
+  if (isSnowPrecip(precip) || (hasTemp && tempC <= 0 && rain > 0)) {
+    return {
+      level: "caution",
+      label: "산책 주의 · 강설/결빙",
+      color: "#0284c7",
+      basis: isSnowPrecip(precip)
+        ? `실측 ${precip}${hasTemp ? ` (${tempC}°C)` : ""} · 수변 산책로 미끄럼 유의`
+        : `영하권 강수(${tempC}°C · ${rain.toFixed(1)}mm) · 결빙 유의`,
       pulse: true,
     };
   }

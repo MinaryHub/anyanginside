@@ -276,6 +276,50 @@ export default function LayerControl3D({
             {specialVisual && onChangeSpecialVisual && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[var(--text-faint)]">날씨 연출</span>
+                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                    {specialVisual.weatherPreview === "auto"
+                      ? "실시간"
+                      : specialVisual.weatherPreview === "snow"
+                        ? "설경 미리보기"
+                        : specialVisual.weatherPreview === "rain"
+                          ? "우천 미리보기"
+                          : "맑음 미리보기"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1 rounded-[var(--radius)] bg-[var(--surface-2)] p-1">
+                  {(
+                    [
+                      { id: "auto", label: "실시간" },
+                      { id: "clear", label: "맑음" },
+                      { id: "rain", label: "비" },
+                      { id: "snow", label: "눈" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = specialVisual.weatherPreview === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeSpecialVisual({ weatherPreview: opt.id })}
+                        className={`press rounded-lg py-1.5 text-[11.5px] font-bold transition ${
+                          active
+                            ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {specialVisual && onChangeSpecialVisual && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
                   <span className="text-[11px] font-bold text-[var(--text-faint)]">안양 3D 연출</span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">

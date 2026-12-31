@@ -3,12 +3,20 @@
 import { useEffect, useState } from "react";
 import { Section, Skeleton, LiveDot, Unavailable, hhmm } from "@/components/ui";
 import Icon from "@/components/Icon";
+import { isSnowPrecip, type WeatherPreviewMode } from "@/lib/anyangSpecial";
 import { azimuthToCardinal8Ko, formatKstHm, getAnyangAstronomy } from "@/lib/astronomy";
 import { weatherIcon } from "@/lib/format";
 import { dewPointCelsius, humidityInfoFromPct } from "@/lib/humidity";
 import { computeOutdoorIndices } from "@/lib/outdoorIndex";
 import { beaufortFromMps, windCardinal16Ko, windFlowToDeg } from "@/lib/wind";
 import type { WeatherPayload, AirPayload, ApiEnvelope } from "@/lib/types";
+
+const WEATHER_PREVIEW_OPTIONS: { id: WeatherPreviewMode; label: string }[] = [
+  { id: "auto", label: "실시간" },
+  { id: "clear", label: "맑음" },
+  { id: "rain", label: "비" },
+  { id: "snow", label: "눈" },
+];
 
 const RING_C = 2 * Math.PI * 20;
 
@@ -32,11 +40,15 @@ export default function WeatherPanel({
   air,
   isLoading,
   error,
+  weatherPreview = "auto",
+  onChangeWeatherPreview,
 }: {
   res?: ApiEnvelope<WeatherPayload>;
   air?: AirPayload | null;
   isLoading: boolean;
   error?: unknown;
+  weatherPreview?: WeatherPreviewMode;
+  onChangeWeatherPreview?: (mode: WeatherPreviewMode) => void;
 }) {
   const d = res?.data;
   const alerts = d?.alerts ?? [];
@@ -61,6 +73,11 @@ export default function WeatherPanel({
   const moonPhasePath = buildMoonPhaseSvgPath(13, astro.moon.fraction, astro.moon.waxing);
   const moonTiltDeg = Math.round(
     Math.max(-28, Math.min(28, (astro.moon.parallacticAngleRad * 180) / Math.PI * 0.45)),
+  );
+  const showSnowIceCaution = Boolean(
+    d?.now &&
+      (isSnowPrecip(d.now.precipitation) ||
+        (typeof d.now.temp === "number" && d.now.temp <= 0 && (d.now.rain1h ?? 0) > 0)),
   );
 
   return (
@@ -107,6 +124,12 @@ export default function WeatherPanel({
             </ul>
           )}
 
+          {showSnowIceCaution && (
+            <div className="mb-3 rounded-[var(--radius)] border border-sky-400/50 bg-sky-500/10 px-3 py-2 text-[length:var(--text-xs)] font-bold text-sky-800 dark:text-sky-200">
+              ❄️ 강설·결빙 보행 및 도로 살얼음(블랙아이스) 주의
+            </div>
+          )}
+
           {d.now && (
             <div className="mb-3 space-y-2.5">
               <div className="flex items-center gap-3">
@@ -126,9 +149,58 @@ export default function WeatherPanel({
                   <div className="mt-0.5 flex flex-wrap gap-3 text-[length:var(--text-xs)] text-[var(--text-muted)]">
                     <span>습도 {d.now.humidity ?? "-"}%</span>
                     <span>강수 {d.now.rain1h ?? 0}mm</span>
+                    {typeof d.now.snow1h === "number" && d.now.snow1h > 0 && (
+                      <span className="font-bold text-sky-600 dark:text-sky-300">
+                        적설 {d.now.snow1h}cm
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
+
+              {onChangeWeatherPreview && (
+                <div className="rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-[var(--text)]">
+                      3D 지도 날씨 연출
+                    </span>
+                    <span className="text-[10.5px] font-semibold text-[var(--text-muted)]">
+                      {weatherPreview === "auto"
+                        ? "실시간 연동"
+                        : weatherPreview === "snow"
+                          ? "설경 미리보기"
+                          : weatherPreview === "rain"
+                            ? "우천 미리보기"
+                            : "맑음 미리보기"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--surface)] p-1">
+                    {WEATHER_PREVIEW_OPTIONS.map((opt) => {
+                      const active = weatherPreview === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChangeWeatherPreview(opt.id)}
+                          className={`press rounded-md py-1 text-[11px] font-bold transition ${
+                            active
+                              ? "brand-fill shadow-sm"
+                              : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {weatherPreview !== "auto" && (
+                    <p className="mt-1.5 text-[10.5px] font-semibold text-sky-700 dark:text-sky-300">
+                      3D 지도 연출 미리보기 중 · 위 기상 수치는 실시간 관측값입니다
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* 실시간 상대습도 게이지 카드 */}
               <div className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2">
@@ -352,12 +424,12 @@ export default function WeatherPanel({
                       </div>
                     </div>
 
-                    {/* 안양 야외 · 천문 실시간 지수 (산책 · 백운/왕송 노을 · 밤하늘 관측) */}
+                    {/* 안양 야외 · 천문 실시간 지수 (산책 · 망해암 노을 · 밤하늘 관측) */}
                     <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--line)] pt-2">
                       {(
                         [
                           { title: "산행·산책", item: outdoorIdx.walk },
-                          { title: "호수 노을", item: outdoorIdx.sunset },
+                          { title: "망해암 노을", item: outdoorIdx.sunset },
                           { title: "별·달 관측", item: outdoorIdx.stargaze },
                         ] as const
                       ).map(({ title, item }) => (
@@ -415,9 +487,15 @@ export default function WeatherPanel({
                       <span>{Math.round(f.humidity)}%</span>
                     </span>
                   )}
-                  <span className="tnum text-[11px] font-semibold text-[var(--info)]">
-                    {f.pop != null && f.pop > 0 ? `강수 ${f.pop}%` : "\u00a0"}
-                  </span>
+                  {typeof f.snow === "number" && f.snow > 0 ? (
+                    <span className="tnum text-[10.5px] font-bold text-sky-600 dark:text-sky-300">
+                      적설 {f.snow}cm
+                    </span>
+                  ) : (
+                    <span className="tnum text-[11px] font-semibold text-[var(--info)]">
+                      {f.pop != null && f.pop > 0 ? `강수 ${f.pop}%` : "\u00a0"}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

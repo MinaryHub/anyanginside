@@ -72,6 +72,7 @@ import {
   buildRiverPointsGeoJSON,
   buildSafeHomeGeoJSON,
   deriveRiverSafetyStatus,
+  isSnowPrecip,
   resolveRiverSeason,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
@@ -327,6 +328,44 @@ function basePaintFor(id: string, pal: BasePalette): Record<string, unknown> | n
     return { "text-color": pal.labelText, "text-halo-color": pal.labelHalo };
   }
   return null;
+}
+
+/** 강설 시 지면·공원·관악산/삼성산/수리산 산림 팔레트를 눈 덮인 톤으로 변환한다 */
+function buildSnowBasePalette(pal: BasePalette, mood: ResolvedMood): BasePalette {
+  if (mood === "twin") return pal;
+  if (mood === "night") {
+    return {
+      ...pal,
+      background: "#1c2a44",
+      residential: "#21314f",
+      landMisc: "#20304c",
+      wood: "#263a52",
+      grass: "#293f57",
+      park: "#283e56",
+      path: "#3b4d6b",
+    };
+  }
+  if (mood === "sunset") {
+    return {
+      ...pal,
+      background: "#f2eceb",
+      residential: "#efe8e8",
+      landMisc: "#ede7e8",
+      wood: "#e9e5ea",
+      grass: "#eee9ed",
+      park: "#ece7ec",
+    };
+  }
+  return {
+    ...pal,
+    background: "#f4f8fc",
+    residential: "#eff4fa",
+    landMisc: "#edf3f9",
+    wood: "#e1ecf5",
+    grass: "#eaf2f9",
+    park: "#e5eff8",
+    water: "#8cc8eb",
+  };
 }
 
 /** 지금 지도에 배경 팔레트를 다시 칠한다 */
@@ -1117,8 +1156,8 @@ export default function Map3D(props: Map3DProps) {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
-  /** 배경 지도를 마지막으로 어느 모드 색으로 칠했는지 — 같은 모드면 다시 칠하지 않는다 */
-  const appliedBaseMoodRef = useRef<ResolvedMood | null>(null);
+  /** 배경 지도를 마지막으로 어느 모드·설경 색으로 칠했는지 — 같은 조합이면 다시 칠하지 않는다 */
+  const appliedBaseMoodRef = useRef<string | null>(null);
   const decodedBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const lastShadowKeyRef = useRef<string>("");
   const celestialShadowRef = useRef<{ eastPerM: number; northPerM: number }>({
@@ -5054,10 +5093,17 @@ export default function Map3D(props: Map3DProps) {
       position: celestial.lightPosition,
     });
 
-    // 2-1) 배경 지도를 모드 색으로 다시 칠한다 (모드가 바뀔 때만)
-    if (appliedBaseMoodRef.current !== moodSpec.id) {
-      applyBasePalette(map, moodSpec.base);
-      appliedBaseMoodRef.current = moodSpec.id;
+    const isSnowy = isSnowPrecip(p.weatherPrecip);
+    const isRainy = !isSnowy && Boolean(p.weatherPrecip && p.weatherPrecip !== "없음");
+
+    // 2-1) 배경 지도를 모드·설경 색으로 다시 칠한다 (조합이 바뀔 때만)
+    const baseKey = `${moodSpec.id}:${isSnowy ? "snow" : "normal"}`;
+    if (appliedBaseMoodRef.current !== baseKey) {
+      applyBasePalette(
+        map,
+        isSnowy ? buildSnowBasePalette(moodSpec.base, moodSpec.id) : moodSpec.base,
+      );
+      appliedBaseMoodRef.current = baseKey;
     }
 
     const terrainOn = p.activeLayers.terrain && spec.terrain;
@@ -5199,17 +5245,25 @@ export default function Map3D(props: Map3DProps) {
         nightWindows ? NIGHT_WINDOW_PATTERN : facades ? FACADE_PATTERN : undefined,
       );
       if (map.getLayer("anyang-overture-roof-cap")) {
+        const snowCapColor =
+          moodSpec.id === "night"
+            ? "#d6e2f0"
+            : moodSpec.id === "sunset"
+              ? "#fff1e6"
+              : moodSpec.id === "twin"
+                ? "#bae6fd"
+                : "#ffffff";
         map.setLayoutProperty(
           "anyang-overture-roof-cap",
           "visibility",
-          wallPattern && p.activeLayers.buildings && !xrayActive && !redevActive
+          (wallPattern || isSnowy) && p.activeLayers.buildings && !xrayActive && !redevActive
             ? "visible"
             : "none",
         );
         map.setPaintProperty(
           "anyang-overture-roof-cap",
           "fill-extrusion-color",
-          nightWindows ? NIGHT_ROOF_COLOR : baseColorExpr,
+          isSnowy ? snowCapColor : nightWindows ? NIGHT_ROOF_COLOR : baseColorExpr,
         );
         map.setLayerZoomRange("anyang-overture-roof-cap", spec.buildingMinZoom, 24);
         const grow = (v: ExpressionSpecification): ExpressionSpecification => [
@@ -5224,12 +5278,12 @@ export default function Map3D(props: Map3DProps) {
         map.setPaintProperty(
           "anyang-overture-roof-cap",
           "fill-extrusion-height",
-          grow(["+", ovHeight, 0.15]),
+          grow(["+", ovHeight, isSnowy ? 0.35 : 0.15]),
         );
         map.setPaintProperty(
           "anyang-overture-roof-cap",
           "fill-extrusion-base",
-          grow(["-", ovHeight, 0.6]),
+          grow(["-", ovHeight, isSnowy ? 0.55 : 0.6]),
         );
       }
       // X-Ray 투시 모드일 때는 반투명(0.36)으로 지하 철도망·인덕원 4중 링 노출
@@ -5264,7 +5318,7 @@ export default function Map3D(props: Map3DProps) {
       map.setPaintProperty(
         "anyang-overture-roofs-3d",
         "fill-extrusion-color",
-        buildRoofColorExpr(moodSpec.id),
+        buildRoofColorExpr(moodSpec.id, isSnowy),
       );
     }
     // 2단계: 진정한 음수 깊이(-z) WebGL2 3D 지하 공간 동기화
@@ -5366,8 +5420,15 @@ export default function Map3D(props: Map3DProps) {
       map.triggerRepaint();
     }
     // 살아있는 계절·기상 반응형 안양천·학의천
-    const riverPalette = RIVER_SEASON_PALETTES[resolveRiverSeason(sv.riverSeason)];
-    const riverSafety = deriveRiverSafetyStatus(p.weatherRain1h, p.weatherAlertsCount);
+    const effectiveRiverSeason =
+      sv.riverSeason === "auto" && isSnowy ? "winter" : resolveRiverSeason(sv.riverSeason);
+    const riverPalette = RIVER_SEASON_PALETTES[effectiveRiverSeason];
+    const riverSafety = deriveRiverSafetyStatus(
+      p.weatherRain1h,
+      p.weatherAlertsCount,
+      p.weatherPrecip,
+      p.weatherNow?.temp,
+    );
     const isNightRiver = moodSpec.id === "night" || moodSpec.id === "twin";
     const riverOuter = riverSafety.level !== "normal" ? riverSafety.color : riverPalette.outerColor;
     const riverCore = riverSafety.level === "warning" ? "#ef4444" : riverPalette.coreColor;
@@ -5425,7 +5486,15 @@ export default function Map3D(props: Map3DProps) {
         "visibility",
         p.activeLayers.buildings ? "visible" : "none",
       );
-      map.setPaintProperty("anyang-overture-footprint", "fill-color", moodSpec.footprintFill);
+      map.setPaintProperty(
+        "anyang-overture-footprint",
+        "fill-color",
+        isSnowy && !moodSpec.twin
+          ? moodSpec.id === "night"
+            ? "#2a3d5e"
+            : "#f1f6fb"
+          : moodSpec.footprintFill,
+      );
     }
     if (map.getLayer("anyang-overture-outline")) {
       map.setLayoutProperty(
@@ -5555,21 +5624,67 @@ export default function Map3D(props: Map3DProps) {
         p.activeLayers.terrain && spec.hillshade ? "visible" : "none",
       );
       map.setPaintProperty("anyang-hillshade", "hillshade-illumination-direction", celestial.hillshadeDirection);
-      map.setPaintProperty("anyang-hillshade", "hillshade-highlight-color", moodSpec.hillshadeHighlight);
-      map.setPaintProperty("anyang-hillshade", "hillshade-shadow-color", moodSpec.hillshadeShadow);
+      map.setPaintProperty(
+        "anyang-hillshade",
+        "hillshade-highlight-color",
+        isSnowy && !moodSpec.twin
+          ? moodSpec.id === "night"
+            ? "#7ea4d4"
+            : "#ffffff"
+          : moodSpec.hillshadeHighlight,
+      );
+      map.setPaintProperty(
+        "anyang-hillshade",
+        "hillshade-shadow-color",
+        isSnowy && !moodSpec.twin
+          ? moodSpec.id === "night"
+            ? "#132038"
+            : "#4b6785"
+          : moodSpec.hillshadeShadow,
+      );
       map.setPaintProperty("anyang-hillshade", "hillshade-accent-color", moodSpec.hillshadeAccent);
     }
 
     // 5) 실시간 날씨·미세먼지·시간대 조명을 반영한 대기 스카이 톤
+    let farFadeColor = moodSpec.farFadeColor;
     try {
       if (spec.sky) {
         const isDay = moodSpec.id === "day";
         const badAir = isDay && (p.airGrade === "나쁨" || p.airGrade === "매우나쁨");
-        const rainy = isDay && !!p.weatherPrecip && p.weatherPrecip !== "없음";
+        const rainy = isDay && isRainy;
+        let skyColor = moodSpec.skyColor;
+        let horizonColor = moodSpec.horizonColor;
+        let fogColor = moodSpec.fogColor;
+        if (isSnowy && !moodSpec.twin) {
+          if (moodSpec.id === "night") {
+            skyColor = "#162645";
+            horizonColor = "#4a5d82";
+            fogColor = "#2b3958";
+            farFadeColor = "#213358";
+          } else if (moodSpec.id === "sunset") {
+            skyColor = "#556996";
+            horizonColor = "#e6bcc0";
+            fogColor = "#efe3e6";
+            farFadeColor = "#efe4e7";
+          } else {
+            skyColor = "#aebfd4";
+            horizonColor = "#eef4fa";
+            fogColor = "#f1f6fb";
+            farFadeColor = "#edf3f9";
+          }
+        } else if (rainy) {
+          skyColor = "#8fa1b3";
+          horizonColor = "#cfd8e3";
+          fogColor = "#d8e0e8";
+        } else if (badAir) {
+          skyColor = "#c9b89c";
+          horizonColor = "#e8d6b9";
+          fogColor = "#ede0cb";
+        }
         map.setSky({
-          "sky-color": rainy ? "#8fa1b3" : badAir ? "#c9b89c" : moodSpec.skyColor,
-          "horizon-color": rainy ? "#cfd8e3" : badAir ? "#e8d6b9" : moodSpec.horizonColor,
-          "fog-color": rainy ? "#d8e0e8" : badAir ? "#ede0cb" : moodSpec.fogColor,
+          "sky-color": skyColor,
+          "horizon-color": horizonColor,
+          "fog-color": fogColor,
           "sky-horizon-blend": moodSpec.twin ? 0.5 : 0.62,
           "horizon-fog-blend": 0.72,
           "fog-ground-blend": moodSpec.fogGroundBlend,
@@ -5592,7 +5707,7 @@ export default function Map3D(props: Map3DProps) {
       map.setPaintProperty("anyang-mood-veil", "fill-opacity", moodSpec.id === "sunset" ? 0.05 : 0);
     }
     if (map.getLayer("anyang-far-fade")) {
-      map.setPaintProperty("anyang-far-fade", "fill-color", moodSpec.farFadeColor);
+      map.setPaintProperty("anyang-far-fade", "fill-color", farFadeColor);
     }
     if (map.getLayer("anyang-mask-fill")) {
       map.setPaintProperty("anyang-mask-fill", "fill-color", moodSpec.maskColor);
@@ -6727,6 +6842,7 @@ export default function Map3D(props: Map3DProps) {
     activeLayers.redev,
     airGrade,
     weatherPrecip,
+    weatherNow,
     weatherRain1h,
     weatherAlertsCount,
     specialVisual,

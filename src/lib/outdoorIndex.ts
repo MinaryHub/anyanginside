@@ -7,6 +7,7 @@
  */
 
 import { overallGrade } from "./air";
+import { isSnowPrecip } from "./anyangSpecial";
 import { getAnyangAstronomy, type AnyangAstronomy } from "./astronomy";
 import type { AirPayload, WeatherNow } from "./types";
 
@@ -87,10 +88,20 @@ export function computeHikingCondition(
   let score = 100;
   const reasons: string[] = [];
 
-  const raining = Boolean(weather.precipitation && weather.precipitation !== "없음") || (weather.rain1h ?? 0) > 0;
-  if (raining) {
+  const snowing = isSnowPrecip(weather.precipitation);
+  const raining =
+    !snowing &&
+    (Boolean(weather.precipitation && weather.precipitation !== "없음") || (weather.rain1h ?? 0) > 0);
+  if (snowing) {
+    score -= kind === "mountain" ? 58 : 42;
+    reasons.push("강설·결빙 노면 미끄럼 주의 (아이젠·방한 권장)");
+  } else if (raining) {
     score -= kind === "mountain" ? 55 : 40;
-    reasons.push(`${weather.precipitation !== "없음" ? weather.precipitation : "강수"}로 노면 미끄럼 주의`);
+    if ((weather.temp ?? 5) <= 0.5) {
+      reasons.push("영하권 강수 · 블랙아이스 결빙 주의");
+    } else {
+      reasons.push(`${weather.precipitation !== "없음" ? weather.precipitation : "강수"}로 노면 미끄럼 주의`);
+    }
   }
 
   const ws = weather.windSpeed ?? 0;
@@ -145,13 +156,13 @@ export function computeHikingCondition(
     reasons.length > 0
       ? reasons.slice(0, 2).join(" · ")
       : kind === "lake"
-        ? `${ap.label} · 호수 수변 산책하기 쾌적합니다.`
+        ? `${ap.label} · 수변 산책하기 쾌적합니다.`
         : `${ap.label} · 조망과 기상 여건이 좋습니다.`;
 
   return { grade, color, summitTempC, sunsetNote, tip };
 }
 
-/** 날씨 패널용 3종 야외·천문 실시간 지수 (산행·산책 / 백운·왕송 노을 / 밤하늘 별·달) */
+/** 날씨 패널용 3종 야외·천문 실시간 지수 (산행·산책 / 망해암 노을 / 밤하늘 별·달) */
 export function computeOutdoorIndices(
   weather: WeatherNow | null | undefined,
   air: AirPayload | null | undefined,
@@ -163,7 +174,7 @@ export function computeOutdoorIndices(
     Boolean(weather?.precipitation && weather.precipitation !== "없음") || (weather?.rain1h ?? 0) > 0;
   const sky = weather?.sky ?? "";
 
-  // 1. 백운·평촌중앙공원 노을 지수 (구름 조금/많음 + 맑은 공기에서 산란 노을이 가장 아름다움)
+  // 1. 망해암·평촌중앙공원 노을 지수 (구름 조금/많음 + 맑은 공기에서 산란 노을이 가장 아름다움)
   let sunset: OutdoorScore;
   if (!weather || raining) {
     sunset = { label: "흐림", color: "#64748b", detail: raining ? "강수로 노을 관측 어려움" : "기상 확인 중" };
@@ -174,7 +185,7 @@ export function computeOutdoorIndices(
   } else if (sky.includes("흐림") || ap.bad) {
     sunset = { label: "보통", color: "#94a3b8", detail: ap.bad ? "미세먼지로 시정 저하" : "구름층 두꺼움" };
   } else {
-    sunset = { label: "좋음", color: "#f59e0b", detail: "백운·평촌중앙공원 일몰 조망 양호" };
+    sunset = { label: "좋음", color: "#f59e0b", detail: "망해암·평촌중앙공원 일몰 조망 양호" };
   }
 
   // 2. 밤하늘 별·달 관측 지수 (맑음 + 낮은 미세먼지 + 달 밝기 고려)

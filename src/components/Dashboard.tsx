@@ -116,6 +116,7 @@ import {
   DEFAULT_SPECIAL_VISUAL,
   PYEONGCHON_REDEV_DISTRICTS,
   SMART_CITY_CENTER,
+  resolveEffectiveWeather,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
 } from "@/lib/anyangSpecial";
@@ -440,6 +441,9 @@ function DashboardInner({
   const [selectedSpecial, setSelectedSpecial] = useState<AnyangSpecialSelection | null>(null);
   const updateSpecialVisual = useCallback((patch: Partial<AnyangSpecialVisualState>) => {
     setSpecialVisual((prev) => ({ ...prev, ...patch }));
+    if (patch.weatherPreview && patch.weatherPreview !== "auto") {
+      setLayers3d((prev) => (prev.weatherFx ? prev : { ...prev, weatherFx: true }));
+    }
   }, []);
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [dong3dMetric, setDong3dMetric] = useState<Dong3DMetric>("population");
@@ -702,6 +706,11 @@ function DashboardInner({
     revalidateOnReconnect: false,
     dedupingInterval: 5 * 60_000,
   });
+  const liveWeatherNow = weather.data?.ok ? (weather.data.data.now ?? null) : null;
+  const effWeather = useMemo(
+    () => resolveEffectiveWeather(liveWeatherNow, specialVisual.weatherPreview),
+    [liveWeatherNow, specialVisual.weatherPreview],
+  );
   const air = useSWR<ApiEnvelope<AirPayload>>("/api/air", swrFetcher, {
     refreshInterval: POLL.air,
     keepPreviousData: true,
@@ -1964,6 +1973,8 @@ function DashboardInner({
             air={air.data?.ok ? air.data.data : null}
             isLoading={weather.isLoading}
             error={weather.error}
+            weatherPreview={specialVisual.weatherPreview}
+            onChangeWeatherPreview={(next) => updateSpecialVisual({ weatherPreview: next })}
           />
         );
       case "air":
@@ -2247,8 +2258,8 @@ function DashboardInner({
             lightingMood={lightingMood}
             sunTimeMinutes={sunTimeMinutes}
             airGrade={airGrade}
-            weatherPrecip={weather.data?.ok ? (weather.data.data.now?.precipitation ?? null) : null}
-            weatherNow={weather.data?.ok ? (weather.data.data.now ?? null) : null}
+            weatherPrecip={effWeather.weather?.precipitation ?? null}
+            weatherNow={effWeather.weather}
             aircraft={liveAircraft}
             cameraPreset={cameraPreset}
             cameraCommand={cameraCommand}
@@ -2265,7 +2276,7 @@ function DashboardInner({
             selectedTrailId={marker?.kind === "trail" ? marker.trail.id : null}
             selectedVisionHubId={marker?.kind === "vision" ? marker.hub.id : null}
             specialVisual={specialVisual}
-            weatherRain1h={weather.data?.ok ? (weather.data.data.now?.rain1h ?? null) : null}
+            weatherRain1h={effWeather.weather?.rain1h ?? null}
             weatherAlertsCount={weather.data?.ok ? (weather.data.data.alerts?.length ?? 0) : 0}
             onSelectPlace={handleSelectPlace}
             onSelectMedical={selectMedical}
@@ -2734,9 +2745,26 @@ function DashboardInner({
         </div>
       )}
 
-      {/* 버스 노선 경로 추적 / 도착 알림 대기 중 플로팅 칩 */}
-      {(tracked || busAlert) && !firedAlert && !locNotice && (
+      {/* 버스 노선 경로 추적 / 도착 알림 대기 / 3D 날씨 미리보기 플로팅 칩 */}
+      {(tracked || busAlert || effWeather.isPreview) && !firedAlert && !locNotice && (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(94px+env(safe-area-inset-top,0px))] z-20 flex flex-wrap justify-center gap-1.5 px-3 sm:top-[116px] sm:px-16">
+          {effWeather.isPreview && (
+            <button
+              type="button"
+              onClick={() => updateSpecialVisual({ weatherPreview: "auto" })}
+              className="glass press pop-in pointer-events-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-full)] border border-sky-400/50 px-3.5 text-[length:var(--text-xs)] font-extrabold"
+            >
+              <span>
+                {specialVisual.weatherPreview === "snow"
+                  ? "❄️"
+                  : specialVisual.weatherPreview === "rain"
+                    ? "🌧️"
+                    : "☀️"}
+              </span>
+              <span>{effWeather.previewLabel} 중 · 실시간 날씨로 복귀</span>
+              <span className="text-[var(--text-faint)]">✕</span>
+            </button>
+          )}
           {tracked && (
             <button
               type="button"
@@ -2791,7 +2819,8 @@ function DashboardInner({
             specialVisual.redevMassProgress > 0 ||
             specialVisual.safeHome ||
             specialVisual.apapZone ||
-            specialVisual.lifeRhythm !== "off"
+            specialVisual.lifeRhythm !== "off" ||
+            specialVisual.weatherPreview !== "auto"
               ? "bg-[#d946ef] text-white shadow-sm"
               : "text-[var(--text)]"
           }`}
@@ -2823,8 +2852,10 @@ function DashboardInner({
             setSelectedSpecial(sel);
             setMarker(null);
           }}
-          rain1hMm={weather.data?.ok ? (weather.data.data.now?.rain1h ?? null) : null}
+          rain1hMm={effWeather.weather?.rain1h ?? null}
           alertsCount={weather.data?.ok ? (weather.data.data.alerts?.length ?? 0) : 0}
+          weatherPrecip={effWeather.weather?.precipitation ?? null}
+          weatherTemp={effWeather.weather?.temp ?? null}
           line4TrainCount={subway.data?.ok ? (subway.data.data.trainsLine4?.length ?? 0) : 0}
         />
       )}

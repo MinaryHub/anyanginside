@@ -36,6 +36,9 @@ interface DropUnit {
   radius: number;
   phase: number;
   kind: "rain" | "snow";
+  layer: 0 | 1 | 2;
+  spin: number;
+  spinSpeed: number;
 }
 
 interface WindStreamUnit {
@@ -64,9 +67,9 @@ function classifyWeather(weather: WeatherNow | null): WeatherKind {
   if (!weather) return "clear";
   const precip = weather.precipitation ?? "없음";
   const sky = weather.sky ?? "맑음";
-  if (/비\/눈|진눈깨비/.test(precip)) return "sleet";
+  if (/비\/눈|진눈깨비|빗방울\/눈날림/.test(precip)) return "sleet";
   if (/눈/.test(precip)) return "snow";
-  if (/비|소나기/.test(precip)) return "rain";
+  if (/비|소나기|빗방울/.test(precip)) return "rain";
   if (/흐림/.test(sky)) return "overcast";
   if (/구름/.test(sky)) return "partly-cloudy";
   return "clear";
@@ -100,16 +103,19 @@ function buildClouds(): CloudUnit[] {
 function buildDrops(): DropUnit[] {
   const rand = seededRandom(90817263);
   const out: DropUnit[] = [];
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 220; i++) {
     out.push({
       x: rand(),
       y: rand(),
       len: 10 + rand() * 14,
       speed: 0.75 + rand() * 0.55,
-      alpha: 0.35 + rand() * 0.45,
+      alpha: 0.38 + rand() * 0.46,
       radius: 1.4 + rand() * 2.1,
       phase: rand() * Math.PI * 2,
       kind: i % 2 === 0 ? "rain" : "snow",
+      layer: i % 5 === 0 ? 2 : i % 2 === 0 ? 1 : 0,
+      spin: rand() * Math.PI * 2,
+      spinSpeed: (rand() - 0.5) * 1.8,
     });
   }
   return out;
@@ -232,14 +238,23 @@ function getSpriteColors(
   mood: ResolvedMood,
 ): { top: [number, number, number]; base: [number, number, number]; key: string } {
   if (mood === "night") {
+    if (kind === "snow" || kind === "sleet") {
+      return { top: [208, 224, 245], base: [78, 98, 128], key: "night-snow" };
+    }
     return kind === "rain" || kind === "overcast"
       ? { top: [115, 134, 162], base: [30, 41, 59], key: "night-dark" }
       : { top: [158, 178, 206], base: [51, 65, 85], key: "night-soft" };
   }
   if (mood === "sunset") {
+    if (kind === "snow" || kind === "sleet") {
+      return { top: [244, 228, 232], base: [132, 124, 150], key: "sunset-snow" };
+    }
     return kind === "rain" || kind === "overcast"
       ? { top: [203, 184, 182], base: [90, 88, 112], key: "sunset-dark" }
       : { top: [255, 236, 214], base: [190, 128, 108], key: "sunset-warm" };
+  }
+  if (kind === "snow") {
+    return { top: [250, 253, 255], base: [154, 174, 198], key: "day-snow" };
   }
   if (kind === "rain" || kind === "sleet") {
     return { top: [198, 212, 228], base: [71, 92, 118], key: "day-rain" };
@@ -248,6 +263,75 @@ function getSpriteColors(
     return { top: [222, 232, 244], base: [100, 122, 150], key: "day-overcast" };
   }
   return { top: [255, 255, 255], base: [130, 162, 198], key: "day-bright" };
+}
+
+/** 전경(Layer 2) 6각 눈송이 결정(Crystal) 고속 렌더러 */
+function drawSnowCrystal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  strokeCol: string,
+  glowCol: string,
+  isNight: boolean,
+) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // 부드러운 빙정 후광
+  const haloR = r * 1.9;
+  const g = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, haloR);
+  g.addColorStop(0, glowCol);
+  g.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(rot);
+  // 낮 흰 지붕 위에서도 또렷이 보이도록 미세 외곽 그림자 보강
+  if (!isNight) {
+    ctx.strokeStyle = "rgba(71, 85, 105, 0.34)";
+    ctx.lineWidth = Math.max(1.5, r * 0.34);
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI) / 3;
+      const dx = Math.cos(a) * r;
+      const dy = Math.sin(a) * r;
+      ctx.moveTo(-dx, -dy);
+      ctx.lineTo(dx, dy);
+    }
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = Math.max(1.05, r * 0.22);
+  ctx.beginPath();
+  const twigAt = r * 0.62;
+  const twigLen = r * 0.3;
+  for (let k = 0; k < 6; k++) {
+    const a = (k * Math.PI) / 3;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(ca * r, sa * r);
+    const tx = ca * twigAt;
+    const ty = sa * twigAt;
+    const aL = a + 0.58;
+    const aR = a - 0.58;
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx + Math.cos(aL) * twigLen, ty + Math.sin(aL) * twigLen);
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx + Math.cos(aR) * twigLen, ty + Math.sin(aR) * twigLen);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = strokeCol;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(0.9, r * 0.22), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 /** 태양 광륜 및 디스크 (낮·노을 겸용) */
@@ -598,13 +682,13 @@ export default function AnyangWeatherOverlay({
       const bearingDeg = map.getBearing();
       const bearingRad = (bearingDeg * Math.PI) / 180;
 
-      // 안양 중심에서 현재 광원(해/달) 방위로 향하는 화면 단위벡터 계산
-      const cityCenterPt = map.project([126.982, 37.356]);
+      // 안양 중심(안양시청)에서 현재 광원(해/달) 방위로 향하는 화면 단위벡터 계산
+      const cityCenterPt = map.project([126.9568, 37.3943]);
       const dirToScreenVec = (azDeg: number): { ux: number; uy: number } => {
         const azRad = (azDeg * Math.PI) / 180;
         const probePt = map.project([
-          126.982 + Math.sin(azRad) * 0.075,
-          37.356 + Math.cos(azRad) * 0.06,
+          126.9568 + Math.sin(azRad) * 0.075,
+          37.3943 + Math.cos(azRad) * 0.06,
         ]);
         const dx = probePt.x - cityCenterPt.x;
         const dy = probePt.y - cityCenterPt.y;
@@ -700,7 +784,8 @@ export default function AnyangWeatherOverlay({
         const gEndX = cityCenterPt.x - activeVec.ux * halfSpan;
         const gEndY = cityCenterPt.y - activeVec.uy * halfSpan;
         const skyFade = zoom <= 14.5 ? 1 : zoom >= 16.8 ? 0.35 : 1 - ((zoom - 14.5) / 2.3) * 0.65;
-        const clearFactor = kind === "rain" || kind === "overcast" ? 0.35 : 1;
+        const clearFactor =
+          kind === "rain" || kind === "overcast" ? 0.35 : kind === "snow" || kind === "sleet" ? 0.45 : 1;
 
         const washGrad = ctx.createLinearGradient(gStartX, gStartY, gEndX, gEndY);
         if (mood === "night") {
@@ -931,21 +1016,50 @@ export default function AnyangWeatherOverlay({
         }
       }
 
-      // 5) 안양시 전용 비·눈·진눈깨비 파티클
+      // 5) 안양시 전용 비·눈·진눈깨비 파티클 (눈은 3단 깊이 시차 + 6각 결정 + 상단 서리 베일)
       if (kind === "rain" || kind === "snow" || kind === "sleet") {
+        const precipText = curWeather?.precipitation ?? "";
+        const isFlurry = /날림/.test(precipText);
         const rainMm =
           typeof curWeather?.rain1h === "number" && Number.isFinite(curWeather.rain1h)
             ? curWeather.rain1h
             : 2;
-        const intensity = Math.max(0.55, Math.min(1.4, 0.65 + rainMm * 0.08));
-        const activeDrops = Math.min(drops.length, Math.round(92 * intensity));
+        const snowCm =
+          typeof curWeather?.snow1h === "number" && Number.isFinite(curWeather.snow1h)
+            ? curWeather.snow1h
+            : 0;
         const boxX = Math.max(0, bMinX);
         const boxY = Math.max(0, bMinY);
         const boxW = Math.max(40, Math.min(cssW, bMaxX) - boxX);
         const boxH = Math.max(40, Math.min(cssH, bMaxY) - boxY);
 
+        if (kind === "snow" || kind === "sleet") {
+          const frostGrad = ctx.createLinearGradient(boxX, boxY, boxX, boxY + Math.min(boxH, 240));
+          if (mood === "night") {
+            frostGrad.addColorStop(0, "rgba(186, 230, 253, 0.11)");
+            frostGrad.addColorStop(0.55, "rgba(148, 163, 184, 0.04)");
+            frostGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+          } else {
+            frostGrad.addColorStop(0, "rgba(241, 245, 249, 0.22)");
+            frostGrad.addColorStop(0.55, "rgba(226, 232, 240, 0.08)");
+            frostGrad.addColorStop(1, "rgba(241, 245, 249, 0)");
+          }
+          ctx.fillStyle = frostGrad;
+          ctx.fillRect(boxX, boxY, boxW, Math.min(boxH, 240));
+        }
+
+        const rainIntensity = Math.max(0.55, Math.min(1.4, 0.65 + rainMm * 0.08));
+        const snowIntensity = isFlurry
+          ? 0.68
+          : Math.max(0.95, Math.min(1.45, 1.0 + snowCm * 0.14 + rainMm * 0.05));
+        const activeDrops =
+          kind === "rain"
+            ? Math.min(135, Math.round(92 * rainIntensity))
+            : Math.min(210, Math.round(145 * snowIntensity));
+
         const screenWindX = Math.sin(windToRad - bearingRad) * Math.min(1, windClamped / 7);
-        const precipZoomFade = zoom >= 16.5 ? 0.68 : 1;
+        const precipZoomFade = zoom >= 16.8 ? 0.74 : 1;
+        const isNightSnow = mood === "night";
 
         ctx.lineCap = "round";
         for (let i = 0; i < activeDrops; i++) {
@@ -954,15 +1068,19 @@ export default function AnyangWeatherOverlay({
 
           if (stepMotion) {
             if (isSnow) {
-              d.y += 0.14 * d.speed * dt;
-              d.x += (screenWindX * 0.08 + Math.sin(elapsedTotal * 1.9 + d.phase) * 0.03) * dt;
+              const fallMul = d.layer === 2 ? 0.19 : d.layer === 1 ? 0.135 : 0.085;
+              const swayAmp = d.layer === 2 ? 0.048 : d.layer === 1 ? 0.032 : 0.018;
+              const windMul = d.layer === 2 ? 0.11 : d.layer === 1 ? 0.08 : 0.05;
+              d.y += fallMul * d.speed * dt;
+              d.x += (screenWindX * windMul + Math.sin(elapsedTotal * (1.5 + d.layer * 0.45) + d.phase) * swayAmp) * dt;
+              if (d.layer === 2) {
+                d.spin += d.spinSpeed * dt;
+              }
             } else {
-              d.y += 0.95 * d.speed * intensity * dt;
+              d.y += 0.95 * d.speed * rainIntensity * dt;
               d.x += screenWindX * 0.24 * d.speed * dt;
             }
-            if (d.y > 1.05) {
-              d.y -= 1.1;
-            }
+            if (d.y > 1.05) d.y -= 1.1;
             if (d.x > 1.05) d.x -= 1.1;
             else if (d.x < -0.05) d.x += 1.1;
           }
@@ -971,15 +1089,36 @@ export default function AnyangWeatherOverlay({
           const py = boxY + d.y * boxH;
 
           if (isSnow) {
-            ctx.globalAlpha = d.alpha * 0.94 * precipZoomFade;
-            ctx.fillStyle = mood === "night" ? "#e0f2fe" : "#ffffff";
-            ctx.strokeStyle =
-              mood === "night" ? "rgba(125, 211, 252, 0.5)" : "rgba(71, 85, 105, 0.42)";
-            ctx.lineWidth = 0.9;
-            ctx.beginPath();
-            ctx.arc(px, py, d.radius + 0.4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
+            if (d.layer === 2) {
+              ctx.globalAlpha = Math.min(0.96, (0.58 + d.alpha * 0.42) * precipZoomFade);
+              drawSnowCrystal(
+                ctx,
+                px,
+                py,
+                3.6 + d.radius * 0.85,
+                d.spin,
+                isNightSnow ? "#e0f2fe" : "#ffffff",
+                isNightSnow ? "rgba(186, 230, 253, 0.36)" : "rgba(255, 255, 255, 0.55)",
+                isNightSnow,
+              );
+            } else if (d.layer === 1) {
+              ctx.globalAlpha = Math.min(0.94, (0.48 + d.alpha * 0.46) * precipZoomFade);
+              ctx.fillStyle = isNightSnow ? "#e0f2fe" : "#ffffff";
+              ctx.strokeStyle = isNightSnow
+                ? "rgba(125, 211, 252, 0.52)"
+                : "rgba(71, 85, 105, 0.38)";
+              ctx.lineWidth = 0.85;
+              ctx.beginPath();
+              ctx.arc(px, py, d.radius + 0.35, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              ctx.globalAlpha = Math.min(0.76, d.alpha * 0.72 * precipZoomFade);
+              ctx.fillStyle = isNightSnow ? "#bae6fd" : "#f8fafc";
+              ctx.beginPath();
+              ctx.arc(px, py, Math.max(1.0, d.radius * 0.72), 0, Math.PI * 2);
+              ctx.fill();
+            }
           } else {
             const dx = screenWindX * d.len * 0.42;
             const dy = d.len * 1.15;

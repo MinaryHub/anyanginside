@@ -10,6 +10,7 @@ import {
   RIVER_SEASON_PALETTES,
   SMART_CITY_CENTER,
   deriveRiverSafetyStatus,
+  isSnowPrecip,
   resolveRiverSeason,
   type AnyangSpecialSelection,
   type AnyangSpecialVisualState,
@@ -61,6 +62,8 @@ export interface AnyangShowcaseDrawerProps {
   onSelectSpecial: (item: AnyangSpecialSelection) => void;
   rain1hMm?: number | null;
   alertsCount?: number;
+  weatherPrecip?: string | null;
+  weatherTemp?: number | null;
   line4TrainCount?: number;
 }
 
@@ -75,14 +78,19 @@ export default function AnyangShowcaseDrawer({
   onSelectSpecial,
   rain1hMm = null,
   alertsCount = 0,
+  weatherPrecip = null,
+  weatherTemp = null,
   line4TrainCount = 0,
 }: AnyangShowcaseDrawerProps) {
   const [tab, setTab] = useState<ShowcaseTab>("views");
   if (!open) return null;
 
-  const resolvedSeason = resolveRiverSeason(visual.riverSeason);
+  const resolvedSeason =
+    visual.riverSeason === "auto" && isSnowPrecip(weatherPrecip)
+      ? "winter"
+      : resolveRiverSeason(visual.riverSeason);
   const seasonMeta = RIVER_SEASON_PALETTES[resolvedSeason];
-  const safety = deriveRiverSafetyStatus(rain1hMm, alertsCount);
+  const safety = deriveRiverSafetyStatus(rain1hMm, alertsCount, weatherPrecip, weatherTemp);
 
   const handleManghaeamSunset = () => {
     const mang = ANYANG_9_VIEWS.find((v) => v.isSunsetView) ?? ANYANG_9_VIEWS[3];
@@ -563,6 +571,33 @@ export default function AnyangShowcaseDrawer({
               </div>
               <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
                 건물 반투명 · B2(4호선)·B3(인동·월판)·B4(GTX-C) 3D 지하 터널·수직 환승코어·실시간 3D 열차
+              </div>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visual.weatherPreview === "snow"}
+              onClick={() =>
+                onChangeVisual({
+                  weatherPreview: visual.weatherPreview === "snow" ? "auto" : "snow",
+                })
+              }
+              className={`press w-full rounded-[var(--radius-lg)] border p-3 text-left transition ${
+                visual.weatherPreview === "snow"
+                  ? "border-[#38bdf8] bg-[#38bdf8]/12"
+                  : "border-[var(--border)] bg-[var(--surface)]/85"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] font-extrabold text-[var(--text)]">
+                  ❄️ 겨울 강설 · 3D 설경 연출
+                </span>
+                <span className="text-[10.5px] font-bold text-[var(--text-muted)]">
+                  {visual.weatherPreview === "snow" ? "ON" : "OFF"}
+                </span>
+              </div>
+              <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
+                함박눈 결정 파티클 · 3D 건물 옥상 적설 · 관악·삼성·수리산 설경
               </div>
             </button>
 
